@@ -87,7 +87,7 @@ spec:
           image: "{{ include "pep-proxy.image" . | trim }}"
           imagePullPolicy: "{{ .Values.pepproxy.imagePullPolicy }}"
           {{- $pepProxyEnvVars := include "zeta-guard.proxyEnvVars" .Values.global | trim }}
-          {{- if or .Values.pepproxy.hsmProxyAddr $pepProxyEnvVars .Values.pepproxyTracingEnabled }}
+          {{- if or .Values.pepproxy.hsmProxyAddr $pepProxyEnvVars .Values.pepproxyTracingEnabled .Values.pepproxy.extraEnv }}
           env:
             {{- with .Values.pepproxy.hsmProxyAddr }}
             - name: HSM_PROXY_ADDR
@@ -107,6 +107,9 @@ spec:
               value: "{{ include "pep-proxy.otel-service-name" $ }}"
             - name: OTEL_RESOURCE_ATTRIBUTES
               value: "service.version={{ .Chart.Version }}"
+            {{- end }}
+            {{- with .Values.pepproxy.extraEnv }}
+            {{- toYaml . | nindent 12 }}
             {{- end }}
           {{- end }}
           ports:

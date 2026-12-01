@@ -359,6 +359,7 @@ spec:
                 -XX:MaxMetaspaceSize=256m
                 -XX:+UseG1GC
                 -XX:MaxGCPauseMillis=200
+                -XX:-UseBASE64Intrinsics
                 {{- with .Values.global.noProxy }}
                 -Dhttp.nonProxyHosts={{ regexReplaceAll "(^|,)\\." . "${1}*." | replace "," "|" }}
                 {{- end }}

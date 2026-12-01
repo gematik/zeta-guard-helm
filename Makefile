@@ -353,7 +353,8 @@ SBOM_ARGS ?=
 SBOM_TOOL := ci/sbom/generate_sbom.py
 # The guard chart needs these four values to render at all; the dummies never reach a deployment.
 SBOM_REQUIRED := authserver.admin.password=dummy authserver.genesisHash=dummy authserver.smcbHashingPepper=dummy \
-  imageTrustCertchainSecretRef=sbom-render-only opa.simulation.bundle.resource=sbom-render-only
+  imageTrustCertchainSecretRef=sbom-render-only opa.simulation.bundle.resource=sbom-render-only \
+  opa.bundle.verification.keyId=sbom-render-only
 SBOM_GUARD_SETS := $(foreach v,$(SBOM_REQUIRED),--set $(v))
 # digest fallback map (internal registry paths, hence under private/; optional)
 SBOM_FALLBACK := $(if $(wildcard private/sbom-digest-fallback.yaml),--digest-fallback private/sbom-digest-fallback.yaml)

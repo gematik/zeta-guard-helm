@@ -57,15 +57,22 @@ http {
                            '"$http_user_agent" "$http_x_forwarded_for" trace_id=$otel_trace_id span_id=$otel_span_id';
     {{- end }}
 
-    access_log /dev/stdout {{ $accessLogFormat }};
+    {{- /* $log_access (http_common.conf) is 0 for the loopback hop of decrypted ASL requests:
+         their request line must not leave the session */}}
+    access_log /dev/stdout {{ $accessLogFormat }} if=$log_access;
     {{- if $.Values.telemetryGatewayEnabled }}
-    access_log syslog:server={{ include "telemetryGateway.hostname" $ }}:54526 {{ $accessLogFormat }};
+    access_log syslog:server={{ include "telemetryGateway.hostname" $ }}:54526 {{ $accessLogFormat }} if=$log_access;
     {{- end }}
 
     client_body_temp_path /tmp/client_body_temp;
     proxy_temp_path /tmp/proxy_temp;
     scgi_temp_path /tmp/scgi_temp;
     uwsgi_temp_path /tmp/uwsgi_temp;
+    {{- with .clientMaxBodySize }}
+
+    ## also applies to /ASL (asl.conf) and to the location a decrypted ASL request is passed to
+    client_max_body_size {{ . }};
+    {{- end }}
 
     ### Global Config
 
@@ -87,8 +94,8 @@ http {
     pep_popp_issuer {{ .poppIssuer }};
     pep_popp_validity "{{ .poppValidity }}";
     {{- end }}
-    # pep_http_client_connect_timeout 2; # s
-    # pep_http_client_timeout 10; # s
+    pep_http_client_connect_timeout {{ .httpClientConnectTimeoutInSeconds | default 2 }};
+    pep_http_client_timeout {{ .httpClientTimeoutInSeconds | default 10 }};
     pep_http_client_accept_invalid_certs {{ .httpClientAcceptInvalidCerts | ternary "on" "off" }};
     ## enable or disable no-travel enforcement (ip address consistency)
     pep_no_travel {{ .noTravel | ternary "on" "off" }};

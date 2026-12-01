@@ -879,9 +879,9 @@
                 },
                 "ocspFailClosed": {
                   "type": "boolean",
-                  "description": "Default false (fail-open): only a REVOKED SMC-B OCSP response denies the token exchange; undetermined status (unreachable/timeout/unknown) is allowed so the service stays operational during an OCSP outage. Set true to also deny when the status cannot be determined.",
+                  "description": "Default true (fail-closed): the token exchange is denied on a REVOKED SMC-B OCSP response and also when the status cannot be determined (unreachable/timeout/unknown). Set false (fail-open) to deny only on REVOKED, so the service stays operational during an OCSP outage.",
                   "examples": [
-                    false
+                    true
                   ]
                 }
               }
@@ -1503,6 +1503,14 @@
               "type": "boolean",
               "description": "Enable or disable no-travel enforcement in the PEP proxy. THIS MUST BE ENABLED IN PRODUCTION."
             },
+            "clientMaxBodySize": {
+              "type": "string",
+              "description": "Largest accepted request body as nginx size. Rendered as client_max_body_size for all PEP locations (including /ASL) and as nginx.org/client-max-body-size on the PEP ingresses. 0 disables the check.",
+              "pattern": "^[0-9]+[kKmMgG]?$",
+              "examples": [
+                "50m"
+              ]
+            },
             "configMapName": {
               "type": "string",
               "description": "Name of the ConfigMap holding the Nginx configuration.",
@@ -1524,6 +1532,16 @@
             "httpClientAcceptInvalidCerts": {
               "type": "boolean",
               "description": "When true, the PEP proxy accepts invalid upstream TLS certificates. DO NOT SET TO true IN PRODUCTION."
+            },
+            "httpClientConnectTimeoutInSeconds": {
+              "type": "integer",
+              "minimum": 1,
+              "description": "Connect timeout in seconds of the PEP HTTP clients (`pep_http_client_connect_timeout`)."
+            },
+            "httpClientTimeoutInSeconds": {
+              "type": "integer",
+              "minimum": 1,
+              "description": "Total request timeout in seconds of the PEP HTTP clients (`pep_http_client_timeout`): bounds the ASL inner request to the upstream as well as JWKS, OCSP and revocation calls. Values above 60 also need higher `proxy_read_timeout` in the upstream location and on the ingress."
             },
             "aslTestmode": {
               "type": "boolean",
@@ -1802,6 +1820,10 @@
         "tolerations": {
           "type": "array",
           "description": "Kubernetes tolerations for pepproxy pod scheduling."
+        },
+        "extraEnv": {
+          "type": "array",
+          "description": "Additional environment variables for the main pepproxy container. Could be used to override RUST_TRACE, for instance."
         }
       },
       "required": [

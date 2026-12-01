@@ -1,17 +1,18 @@
 {{- /* vim: set ft=helm: */ -}}
 ---
 {{- if .Values.ingressEnabled }}
+{{- $prefix := trimAll "/" .Values.pathPrefix }}
 apiVersion: networking.k8s.io/v1
 kind: Ingress
 metadata:
-  name: testdriver-smcb
+  name: {{ .Chart.Name }}
   labels:
-    app: testdriver-smcb
-    app.kubernetes.io/name: testdriver-smcb
+    app: {{ .Chart.Name }}
+    app.kubernetes.io/name: {{ .Chart.Name }}
   annotations:
     {{- if .Values.nginxIngressEnabled }}
     nginx.org/mergeable-ingress-type: "minion"
-    nginx.org/websocket-services: {{ if .Values.routeViaTigerProxy }}"tiger-proxy,testdriver-smcb"{{ else }}"testdriver-smcb"{{ end }}
+    nginx.org/websocket-services: {{ if .Values.routeViaTigerProxy }}"tiger-proxy,{{ .Chart.Name }}"{{ else }}"{{ .Chart.Name }}"{{ end }}
     nginx.org/client-max-body-size: "10m"
     # Preserve case-insensitive matching and all three URI capture groups.
     nginx.org/path-regex: "case_insensitive"
@@ -32,63 +33,63 @@ spec:
       {{- end }}
       http:
         paths:
-          - path: {{ if .Values.routeViaTigerProxy }}/(td-smcb/proxy)(/|$)(.*){{ else }}/td-smcb/(proxy)(/|$)(.*){{ end }}
+          - path: {{ if .Values.routeViaTigerProxy }}/({{ $prefix }}/proxy)(/|$)(.*){{ else }}/{{ $prefix }}/(proxy)(/|$)(.*){{ end }}
             pathType: ImplementationSpecific
             backend:
               service:
-                name: {{ if .Values.routeViaTigerProxy }}tiger-proxy{{ else }}testdriver-smcb{{ end }}
+                name: {{ if .Values.routeViaTigerProxy }}tiger-proxy{{ else }}{{ .Chart.Name }}{{ end }}
                 port:
                   number: 80
-          - path: /td-smcb/(testdriver-api)(/|$)(.*)
+          - path: /{{ $prefix }}/(testdriver-api)(/|$)(.*)
             pathType: ImplementationSpecific
             backend:
               service:
-                name: testdriver-smcb
+                name: {{ .Chart.Name }}
                 port:
                   number: 80
-          - path: /td-smcb/(load)(/|$)(.*)
+          - path: /{{ $prefix }}/(load)(/|$)(.*)
             pathType: ImplementationSpecific
             backend:
               service:
-                name: testdriver-smcb
+                name: {{ .Chart.Name }}
                 port:
                   number: 80
-          - path: /td-smcb/(loaddriver-api)(/|$)(.*)
+          - path: /{{ $prefix }}/(loaddriver-api)(/|$)(.*)
             pathType: ImplementationSpecific
             backend:
               service:
-                name: testdriver-smcb
+                name: {{ .Chart.Name }}
                 port:
                   number: 80
+          {{- if .Values.legacyPaths }}
           # keep previous endpoints for backwards compatibility
           - path: /(proxy)(/|$)(.*)
             pathType: ImplementationSpecific
             backend:
               service:
-                name: {{ if .Values.routeViaTigerProxy }}tiger-proxy{{ else }}testdriver-smcb{{ end }}
+                name: {{ if .Values.routeViaTigerProxy }}tiger-proxy{{ else }}{{ .Chart.Name }}{{ end }}
                 port:
                   number: 80
           - path: /(testdriver-api)(/|$)(.*)
             pathType: ImplementationSpecific
             backend:
               service:
-                name: testdriver-smcb
+                name: {{ .Chart.Name }}
                 port:
                   number: 80
           - path: /(load)(/|$)(.*)
             pathType: ImplementationSpecific
             backend:
               service:
-                name: testdriver-smcb
+                name: {{ .Chart.Name }}
                 port:
                   number: 80
           - path: /(loaddriver-api)(/|$)(.*)
             pathType: ImplementationSpecific
             backend:
               service:
-                name: testdriver-smcb
+                name: {{ .Chart.Name }}
                 port:
                   number: 80
-
-
+          {{- end }}
 {{- end }}

@@ -10,11 +10,13 @@
 
 # ── Entity-statement signing key (ecdsa-generated, P-256) ────────────────────
 # Typed resource (provider supports this key type natively).
-# ZetaGuardEntityStatementProvider signs the entity statement with the realm's
-# ACTIVE ES256 signing key (getActiveKey)
+# Without HSM token signing, ZetaGuardEntityStatementProvider signs the entity
+# statement with the realm's ACTIVE ES256 signing key (getActiveKey). With HSM
+# token signing the HSM key signs it, and this key must not exist: at the same
+# priority as the HSM key it could also sign tokens.
 
 resource "keycloak_realm_keystore_ecdsa_generated" "entity_statement_sig" {
-  count              = var.enable_sekidp ? 1 : 0
+  count              = var.enable_sekidp && !var.hsm_token_signing_enabled ? 1 : 0
   realm_id           = keycloak_realm.zeta_realm.id
   name               = "ecdsa-generated"
   elliptic_curve_key = "P-256"

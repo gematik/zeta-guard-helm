@@ -2,6 +2,85 @@
 
 # Release Notes ZETA Guard Helm Charts
 
+## Release 2.0.7
+
+### added:
+
+- `pepproxy.nginxConf.httpClientTimeoutInSeconds` (default 10) and `httpClientConnectTimeoutInSeconds` (default 2) for
+  the PEP HTTP clients; the timeout also bounds ASL inner requests to the upstream.
+
+### changed:
+
+- Terraform no longer creates the software key `ecdsa-generated` (entity statement signing) when
+  `hsm_token_signing_enabled = true`, and removes an existing one on the next apply: at the priority of the HSM key it
+  could also sign tokens (ANFTI2-1107). The entity statement is signed with the HSM key (authserver 2.0.3 or newer)
+- updates nginx-ingress chart to 2.9.0 (NIC 5.8.0)
+- Request paths and queries no longer leave the cluster in PEP telemetry (A_27260, A_28783): PEP SERVER spans carry `http.route`, `url.path`/`url.query` are `REDACTED`, `url.scheme` is added; request targets are masked in nginx error and access log lines for TI-SIM and the Diensthersteller
+- The path of decrypted ASL requests is no longer part of the telemetry; PEP spans
+  of ASL requests show only the outer request to `/ASL`
+- Security events (`authn_*`) and attack detections are no longer written to the standard output of the authserver
+  and the PEP; they reach TI-SIEM via OTLP only (A_28960, A_28964). Needs authserver and PEP images with this change;
+  documented in `docs/explanations/Telemetry.md`
+- The PEP `access_log` skips the loopback hop of ASL requests (`if=$log_access`)
+- **Needs ngx_pep with `$log_access`**: nginx does not start with an older image, roll out the image first or both together
+- ⚠️ `authserver.provider.smcB.ocspFailClosed` now defaults to `true`: the SMC-B
+  token exchange is also denied when the OCSP status cannot be determined. Set
+  `false` for the previous fail-open behaviour, see
+  [SMC-B OCSP revocation check](docs/how-to_guides/How_to_configure_authserver.md#smc-b-ocsp-revocation-check).
+- The Keycloak event listener `jboss-logging` is no longer registered in the realm (A_25744): it wrote login
+  and other error events with IP address, user id, client id and session id to stdout. The authserver no longer logs
+  Keycloak standard events such as `LOGIN_ERROR`; the ZETA Guard listeners and their telemetry are unaffected
+- Request bodies up to 50m are accepted (previously 1m): new `pepproxy.nginxConf.clientMaxBodySize`, applied to
+  the PEP and its ingresses. `/ASL` needs a ngx_pep image newer than 2.0.1 for it
+- Add `pepproxy.extraEnv` to inject additional env into the nginx container.
+  This can be used to enable debug spans, for instance:
+  ```
+  pepproxy:
+    extraEnv:
+      # cave: exposes security-sensitive information. Only use in a test
+      # environment for debugging purposes.
+      - name: RUST_TRACE
+        value: info,ngx_pep=debug
+  ```
+- Terraform can add new realm optional scopes (`pdp_scopes`, notification scopes)
+  to clients already registered via DCR. Off by default
+  (`sync_existing_client_scopes`): the sync reads every client of the realm, so
+  enable it only for realms with few clients (limit: `sync_existing_client_scopes_max_clients`)
+- Telemetry pipelines to the Diensthersteller no longer forward
+  security-relevant trace data (A_28960)
+- updates keycloak-zeta to 2.0.4, ngx_pep and nginx-ingress to 2.0.2, notification-service and
+  notification-keychain-generator to 2.0.3, keychain-generator to 2.0.11
+- test environment: updates hsm_sim to 2.0.2
+- updates the ZETA SDK images (testdriver, nativedriver, android-testdriver):
+  - 2.x (2.0.9):
+    - OCSP revocation check fixed (ANFTI2-1098)
+    - response headers are no longer missing in the async HTTP API (ANFTI2-1094)
+    - Bouncy Castle 1.87, fixing nine vulnerabilities (CVE-2026-103606 and CVE-2026-103610 to CVE-2026-103617)
+    - mitigation of CVE-2026-114938 (Java4Shell) in the testdriver image
+    - PoPP tokens are fetched from the test generator automatically, with `POPP_TOKEN` as fallback
+    - a wrong OTP during e-mail binding (`invalid_otp`) asks for the OTP again instead of failing the authentication (ANFTI2-1080)
+    - Android: the software posture includes `ro.product.first_api_level` (ANFTI2-1118)
+    - one log level for SDK and HTTP logs; at INFO and below, tokens and DPoP proofs no longer reach the log
+  - 1.3.x (1.3.5):
+    - only the Bouncy Castle security update to 1.87
+
+## Release 2.0.6
+
+### changed:
+
+- authserver image `2.0.3`: entity statement always signed with the HSM key when HSM token signing is configured
+  (ANFTI2-1107); OpenJDK 21.0.13.1 (CVE-2026-114938)
+- authserver JVM runs with `-XX:-UseBASE64Intrinsics` (added to `JAVA_OPTS_APPEND`)
+  as mitigation for the OpenJDK vulnerability advisory of 2026-11-17. If you
+  set `JAVA_TOOL_OPTIONS` on the authserver manually via `kubectl`, you can
+  remove the variable after the upgrade.
+
+## Release 2.0.5
+
+### fixed:
+
+- OPA bundle signature verification is no longer skipped when `opa.bundle.verification.keyId` is empty; rendering now fails instead (set the keyId or disable verification explicitly)
+
 ## Release 2.0.4
 
 ### changed:
@@ -16,7 +95,7 @@
 - Security KPI `zeta_guard_kpi.impossible_travel_24h` (A_25484-03): number of impossible travel
   rejections of the PEP, broken down by `user.roles` (`Versicherter`, `Leistungserbringer`,
   `Unbekannt`). Counted from the PEP's attack log event (`attackDetection.type=impossible_travel`),
-  which carries `user.roles` since the PEP's ZETAP-2297; needs a PEP that sets both. Country and
+  which carries `user.roles` since ngx_pep 2.0.1; needs a PEP that sets both. Country and
   place are not part of it yet.
 
 ### changed:
@@ -382,6 +461,131 @@
   the authserver session alive for the policy's refresh-token TTL; refreshing an
   idle client no longer returns `400 invalid_grant` "Session not active".
   See [How to configure the authserver](docs/how-to_guides/How_to_configure_authserver.md#session-lifetime).
+
+## Release 1.3.7
+
+### changed:
+
+- authserver image `1.3.5`: OpenJDK 21.0.13.1 (CVE-2026-114938)
+- pepproxy image `1.3.6`: ASL HTTP request smuggling fix (CWE-444), nginx 1.31.9
+- nginx-ingress image `1.3.6` (NIC 5.8.0)
+- keychain-generator image `2.0.4-1`: OpenJDK 27.0.1.1 (CVE-2026-114938)
+- updates nginx-ingress chart to 2.9.0 (NIC 5.8.0)
+
+## Release 1.3.6
+
+### added:
+
+- `pepproxy.nginxConf.pepInternalUrl`: cluster-internal authserver address for
+  OIDC discovery and the JWKS fetch only; `pepIssuer` stays the expected `iss`.
+  Off by default, needs a PEP image newer than 1.3.4. See
+  [How to configure the authserver](docs/how-to_guides/How_to_configure_authserver.md).
+  Resolves ANFTI2-477
+- `pepproxy.hostAliases`: extra `/etc/hosts` entries for the PEP pod, merged
+  with the `global.enableDNSRedirect` entries.
+- new terraform vars `smtp_starttls`, `smtp_ssl`, `smtp_auth_username` and
+  `smtp_auth_password` to configure STARTTLS, SSL and auth for the SMTP server.
+  Resolves ANFTI2-1040
+
+### changed:
+
+- **BREAKING** `pepproxy.hsmProxyAddr`: the PEP's `ossl_hsm` provider now honours the scheme of
+  the address. `https://` connects with TLS and verifies the HSM Proxy's certificate; `http://`
+  or an address without a scheme is only accepted for a loopback address. With a plain-text
+  address to another host the PEP does not start. The new
+  `pepproxy.hsmProxyPlainTextAccepted: true` (`HSM_PROXY_ALLOW_PLAINTEXT=1`, default `false`)
+  restores the previous plain-text behaviour; set it only where the network itself protects the
+  channel, e.g. `hsm-sim` in a test cluster.
+- ⚠️ `authserver.provider.smcB.ocspFailClosed` now defaults to `true`: the SMC-B
+  token exchange is also denied when the OCSP status cannot be determined. Set
+  `false` for the previous fail-open behaviour, see
+  [SMC-B OCSP revocation check](docs/how-to_guides/How_to_configure_authserver.md#smc-b-ocsp-revocation-check).
+- Terraform can add new realm optional scopes (`pdp_scopes`, notification scopes)
+  to clients already registered via DCR. Off by default
+  (`sync_existing_client_scopes`): the sync reads every client of the realm, so
+  enable it only for realms with few clients (limit: `sync_existing_client_scopes_max_clients`)
+- ⚠️ `opa.simulation.bundle.resource` is now required with bundle mode and
+  simulation enabled. The `-sim` tag suffix appended to `opa.bundle.resource` is
+  gone:
+  gematik names simulation bundles differently per environment, so the derived
+  reference 404ed. See [OPA](docs/reference/OPA.md#simulation-settings).
+  Resolves ANFTI2-983
+- authserver image `1.3.4`, pepproxy image `1.3.5`, nginx-ingress image `1.3.5` (NIC 5.7.0)
+- testdriver and nativedriver image `1.3.4`
+- updates nginx-ingress chart to 2.8.0 (NIC 5.7.0)
+- updates OPA-Image to 1.21.3-static
+- updates nginx/nginx-prometheus-exporter to 1.5.3. Resolves ANFTI2-673
+- updates telemetry-gateway to "v0.157.1". Resolves ANFTI2-951
+- `opa-rollout-restart-cronjob`: memory limit 256Mi (was 64Mi), no overlapping runs and a 5-minute
+  `activeDeadlineSeconds`; token-renewer CronJobs get the same guards
+- pepproxy gets a default `containerSecurityContext` (nginx and metrics sidecar), overridable.
+  Resolves ANFTI2-969
+- the client policy profile `zeta_client_policy_profile` gets the executor
+  `reject-implicit-grant`: implicit and hybrid authorization requests are
+  rejected, registrations with `response_types` `token` get the implicit flow
+  switched off. See
+  [How to upgrade ZETA Guard](docs/how-to_guides/How_to_upgrade_ZETA_Guard.md)
+- authserver JVM runs with `-XX:-UseBASE64Intrinsics` (added to `JAVA_OPTS_APPEND`)
+  as mitigation for the OpenJDK vulnerability advisory of 2026-11-17
+  (CVE-2026-114938). If you
+  set `JAVA_TOOL_OPTIONS` on the authserver manually via `kubectl`, you can
+  remove the variable after the upgrade.
+- ⚠️ with `authserver.adminHostname` set, `/auth/realms/master` on the public
+  hostname now answers `403`; `terraform apply` pins the master realm's
+  `frontendUrl` to the admin hostname so the Admin Console login keeps working —
+  run it before the Helm upgrade. See
+  [How to configure authserver](docs/how-to_guides/How_to_configure_authserver.md).
+  Resolves ANFTI2-908
+- PEP proxy access log: with `pepproxyTracingEnabled: true`, each line now ends
+  with `trace_id=<id> span_id=<id>` (OpenTelemetry trace context). Untraced
+  requests log empty IDs. With tracing disabled the format is unchanged. The
+  telemetry gateway copies them into the OTLP log record's `TraceId`/`SpanId`.
+- authserver init container `keycloak-build` is now `keycloak-copy` and only
+  copies `/opt/keycloak`; `startup.sh` runs `kc.sh build` once instead of twice.
+  Default `authserver.initContainer.resources` reduced, values keys unchanged.
+  Resolves ANFTI2-976
+- The Terraform variable `keycloak_namespace` is only required when
+  `use_kubernetes = true`. Local mode reads it nowhere, yet it still made
+  `terraform plan` fail with `The argument "keycloak_namespace" is required`.
+  See
+  [How to configure the authserver](docs/how-to_guides/How_to_configure_authserver.md).
+  Resolves ANFTI2-863
+- authserver survives a database failover. Resolves ANFTI2-881. New values
+  `authserver.db.urlProperties` (pgjdbc parameters appended to `KC_DB_URL`,
+  default `socketTimeout: 120`, `tcpKeepAlive: true`) and
+  `authserver.dbPool.{maxLifetime,validationQueryTimeout,backgroundValidationInterval,foregroundValidationInterval,idleRemovalInterval}`.
+  See
+  [How to configure authserver](docs/how-to_guides/How_to_configure_authserver.md#connection-resilience-and-database-failover)
+- ⚠️ authserver probe defaults changed: liveness/readiness `periodSeconds` 10
+  (was 5), liveness `failureThreshold` 3 (was 5), startup `failureThreshold` 60
+  (was 20, i.e. up to 300s). `timeoutSeconds: 5` is set on all three probes and
+  required by `values.schema.json`; the liveness probe stays on `/health/live`.
+- ⚠️ `authserver.db.urlProperties.socketTimeout` bounds every statement,
+  Liquibase DDL included. Raise it before an upgrade with a heavy schema
+  migration, otherwise the Liquibase lock stays held.
+- with `pepproxy.hsmProxyAddr` set (ASL via HSM), the PEP TLS listener on 8443 is
+  only rendered if `pepproxy.hsmTlsCert` and `pepproxy.hsmTlsKeyId` are set. Both
+  have defaults, so it is only dropped when both are explicitly emptied.
+  Resolves ANFTI2-959
+- new terraform vars `sso_session_idle_timeout` and `sso_session_max_lifespan` (default `24h`, previously Keycloak's
+  30m/10h) keep the authserver session alive as long as the refresh token; effective after `terraform apply`.
+  Resolves ANFTI2-1013, ANFTI2-727
+- docs: the egress categories `ocspCabForum`, `ocspSmcbTsp` and `ocspTiPki` are described in
+  [How to configure NetworkPolicies](docs/how-to_guides/How_to_configure_NetworkPolicies.md).
+  Resolves ANFTI2-884
+
+### fixed:
+
+- `terraform/authserver/scripts/kc-admin-env.sh` printed Keycloak admin
+  credentials with non-ASCII characters (`£`, `€`, …) as `$'…'`, which `dash`
+  (`/bin/sh` on Debian/Ubuntu) cannot `eval`; it now prints POSIX single quotes.
+  Resolves ANFTI2-1011, ANFTI2-862
+
+## Release 1.3.5
+
+### changed:
+
+- bumped pep version to `1.3.4` to include important security hotfix.
 
 ## Release 1.3.4
 

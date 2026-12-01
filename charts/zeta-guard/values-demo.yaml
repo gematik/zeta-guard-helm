@@ -131,10 +131,10 @@ authserver:
       # HTTP timeouts for the SMC-B OCSP revocation check
       ocspConnectTimeoutMs: 1000
       ocspReadTimeoutMs: 3000
-      # Default false (fail-open): only a REVOKED response denies; undetermined status
-      # (unreachable/timeout/unknown) is allowed so the service stays operational during
-      # an OCSP outage. Set true to also deny when the status cannot be determined.
-      ocspFailClosed: false
+      # Default true (fail-closed): deny on REVOKED and when the status cannot be
+      # determined (unreachable/timeout/unknown). Set false (fail-open) to deny only on
+      # REVOKED, so the service stays operational during an OCSP outage.
+      ocspFailClosed: true
 
   # --- Client registration / session TTLs ---
   config:
@@ -428,6 +428,10 @@ pepproxy:
 
     # Accept invalid upstream TLS certificates (test only!)
     httpClientAcceptInvalidCerts: false
+
+    # PEP HTTP client timeouts (httpClientTimeoutInSeconds also bounds ASL inner requests)
+    httpClientConnectTimeoutInSeconds: 2
+    httpClientTimeoutInSeconds: 10
 
     # ASL test mode — disables encryption. NEVER USE IN PRODUCTION!
     aslTestmode: false

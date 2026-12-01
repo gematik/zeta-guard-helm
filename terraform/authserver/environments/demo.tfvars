@@ -57,6 +57,13 @@ audience_scope_name = "zero:audience"
 # audience = "https://example.domain"  # Explicit audience value; required when keycloak_url points at an admin
 #                                      # hostname. Empty (default) derives it from keycloak_url.
 
+# sync_existing_client_scopes = false  # Also add new realm optional scopes (pdp_scopes, notification scopes)
+#                                      # to clients already registered through DCR. Reads every client of the
+#                                      # realm on each change of the scope list, so enable it only for realms
+#                                      # with few clients.
+# sync_existing_client_scopes_max_clients = 10000  # With more clients the sync fails (exit status 3)
+#                                                  # before it reads any client.
+
 # ── Admin hostname ───────────────────────────────────────────────────────────
 
 # master_realm_frontend_url = ""  # Browser-facing base URL of the master realm. It keeps the Admin Console's

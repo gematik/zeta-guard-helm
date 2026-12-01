@@ -96,8 +96,17 @@ instead of collapsing to `_OTHER`.
 ### Caveats when reading PEP spans
 
 - **`http.route`** carries the NGINX *location* (e.g. `/pep/`), not the concrete
-  resource path. The concrete path is in `http.target`. This is conventional to
-  limit cardinality in spanmetrics and other reporting, which is normally
-  grouped by `http.route`
+  resource path. For plain (non-ASL) requests the concrete path is in
+  `http.target`. This is conventional to limit cardinality in spanmetrics and
+  other reporting, which is normally grouped by `http.route`
+- **ASL requests** (`is_asl` = `true`): the path of the *decrypted* request is
+  never part of the telemetry. The PEP spans show only the outer request to the
+  ASL endpoint (`http.route` = `/ASL`); the inner path and query, which the PEP
+  learns only after decrypting the ASL payload, appear in no span attribute and
+  therefore reach neither the gematik SIEM/SIM nor any backend you attach to the
+  telemetry-gateway. The inner path is thus not available for analysis or for
+  grouping in reports — use `is_asl`, `http.route` and the status code instead.
+  The same holds for the response: nothing of the decrypted exchange is
+  attached to a span.
 - **`server.address`** is the internal service name (`pep-proxy-svc`), not the
   externally visible FQDN.

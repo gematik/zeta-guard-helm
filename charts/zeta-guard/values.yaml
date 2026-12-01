@@ -78,7 +78,7 @@ authserver:
         readOnlyRootFilesystem: false
       image:
         repository: keychain-generator
-        tag: 2.0.10
+        tag: 2.0.11
       imagePullPolicy: IfNotPresent
   serviceAccount:
     create: true
@@ -150,7 +150,7 @@ authserver:
   genesisHash:
   image:
     repository: keycloak-zeta
-    tag: 2.0.2
+    tag: 2.0.4
   imagePullPolicy: Always
   imagePullSecrets: [ ]
   # authserver.podLabels is a map of labels to add to the authserver pod.
@@ -166,11 +166,11 @@ authserver:
       # HTTP timeouts for the SMC-B OCSP revocation check
       ocspConnectTimeoutMs: 1000
       ocspReadTimeoutMs: 3000
-      # ocspFailClosed: default false (fail-open) — only a REVOKED OCSP response denies the token exchange;
-      # an undetermined status (responder unreachable, timeout, unknown) is allowed so ZETA Guard stays operational
-      # during an OCSP responder outage/maintenance.
-      # Set to true to also deny when the revocation status cannot be determined.
-      ocspFailClosed: false
+      # ocspFailClosed: default true (fail-closed) — the token exchange is denied on a REVOKED OCSP response and
+      # also when the revocation status cannot be determined (responder unreachable, timeout, unknown).
+      # Set to false (fail-open) to deny only on REVOKED, so ZETA Guard stays operational during an OCSP responder
+      # outage/maintenance.
+      ocspFailClosed: true
   # Secret pepper for SMC-B user hashes (SMCB_HASHING_PEPPER env var).
   # Required on first install (helm install); leave empty on upgrades — the chart
   # reads the existing cluster Secret automatically via lookup and leaves it unchanged.
@@ -384,7 +384,7 @@ pepproxy:
   image:
     repository: ngx_pep
     # `pep_pdp_url` (nginxConf.pepInternalUrl) needs a PEP image >= 2.0.0-rc1; off by default.
-    tag: 2.0.1
+    tag: 2.0.2
   imagePullPolicy: Always
   imagePullSecrets: [ ]
   # pepproxy.podLabels is a map of labels to add to the pepproxy pod.
@@ -435,11 +435,26 @@ pepproxy:
 
     httpClientAcceptInvalidCerts: false
 
+    # PEP HTTP client timeouts; httpClientTimeoutInSeconds bounds the whole request, incl. the ASL
+    # inner request to the upstream, as well as JWKS, OCSP and revocation calls
+    httpClientConnectTimeoutInSeconds: 2
+    httpClientTimeoutInSeconds: 10
+
     # enables ASL test mode. This will practically disable encryption! NEVER USE IN PRODUCTION!
     aslTestmode: false
 
     # enable (true) or disable (false) no-travel enforcement
     noTravel: true
+
+    # Largest accepted request body (nginx size, e.g. "50m"; "0" disables the check).
+    # Set as `client_max_body_size` for all PEP locations and as
+    # `nginx.org/client-max-body-size` on the PEP ingresses (unless
+    # ingressMinionAnnotations sets that annotation itself).
+    # With ASL the PEP holds request and response in memory, several times the
+    # body size per request: size pepproxy.resources accordingly.
+    # /ASL follows this value with a PEP image newer than 2.0.1; up to 2.0.1 the
+    # image caps /ASL at 1m.
+    clientMaxBodySize: 50m
 
     # fachdienstUrl defines a variable that could be referenced in the `locations`
     # to avoid repeating the upstream URL. Irrelevant when using `proxyLocations`.
@@ -570,6 +585,8 @@ pepproxy:
   # the CA chain used to verify the fachdienst certificate.
   extraVolumes: []
   extraVolumeMounts: []
+  # additional list elements to inject into main container env
+  extraEnv: []
 
 # pepproxyMetricsEnabled enables the metrics endpoint for Keycloak
 pepproxyMetricsEnabled: false
@@ -862,7 +879,7 @@ nginx-ingress:
       name: nginx
     image:
       repository: "europe-west3-docker.pkg.dev/gematik-pt-zeta-prod/zeta-dcr/nginx-ingress"
-      tag: 2.0.1
+      tag: 2.0.2
     service:
       # Default for standalone/cloud installs.
       type: LoadBalancer
@@ -1203,7 +1220,7 @@ notificationService:
   image:
     repository: notification-service
     # Tag prefix; "-rs"/"-fdv" appended per variant (e.g. main -> main-rs/main-fdv).
-    tag: 2.0.2
+    tag: 2.0.3
   # Optional per-variant pins (rs/fdv differ). A per-variant image.tag replaces
   # the shared tag verbatim (no "-<variant>" appended); a digest is appended as
   # "@<digest>". Empty -> shared image.tag + "-<variant>".
@@ -1351,7 +1368,7 @@ notificationService:
         # notification-service/keychain-generator (see the umbrella values.yaml).
         repository: notification-keychain-generator
         # Empty -> notificationService.image.tag (without variant suffix).
-        tag: 2.0.2
+        tag: 2.0.3
       imagePullPolicy: IfNotPresent
       resources:
         limits:
@@ -1657,7 +1674,10 @@ telemetry-gateway:
             description: 'Anzahl erkannte Angriffe in Kategorie (siehe A_25404-*) plus weitere breakdown in Versicherte und LE (A_25484-03)'
             conditions:
               - HasPrefix(resource.attributes["service.name"], "ZETA Guard ") and
-                log.attributes["attackDetection.capecId"] != nil
+                (
+                  log.event_name == "zeta.attack_detected" or
+                  log.attributes["attackDetection.capecId"] != nil
+                )
             attributes:
               - key: attackDetection.capecId
               - key: user.roles
@@ -1683,7 +1703,10 @@ telemetry-gateway:
             description: 'Anzahl fehlerhafte Authorization Codes vom IDP (A_25484-03)'
             conditions:
               - resource.attributes["service.name"] == "ZETA Guard PDP authorization server" and
-                log.attributes["event_type"] == "authn_authorization_code_invalid"
+                (
+                  log.event_name == "zeta.authn.authorization_code_invalid" or
+                  log.attributes["event_type"] == "authn_authorization_code_invalid"
+                )
             attributes:
               - key: zeta-client.reason
                 default_value: "none given"
@@ -1692,7 +1715,10 @@ telemetry-gateway:
             description: 'Anzahl fehlerhafter Clientfreischaltungen plus weitere breakdown in Versicherte und LE (A_25484-03)'
             conditions:
               - resource.attributes["service.name"] == "ZETA Guard PDP authorization server" and
-                log.attributes["event_type"] == "authn_client_registration_fail"
+                (
+                  log.event_name == "zeta.authn.client_registration_failed" or
+                  log.attributes["event_type"] == "authn_client_registration_fail"
+                )
             attributes:
               - key: zeta-client.reason
                 default_value: "none given"
@@ -1747,10 +1773,8 @@ telemetry-gateway:
                 span.kind == SPAN_KIND_SERVER and
                 span.attributes["http.response.status_code"] == 401 and
                 (
-                  span.attributes["http.route"] == "/ASL" or
-                  span.attributes["http.route"] == "/pep" or
-                  HasPrefix(span.attributes["http.route"], "/ASL/") or
-                  HasPrefix(span.attributes["http.route"], "/pep/")
+                  IsMatch(span.attributes["http.route"], "^/ASL(?:/.+)?$") or
+                  IsMatch(span.attributes["http.route"], "^/pep(?:/.+)?$")
                 )
 
       # RED metrics (rate/latency/errors per service+span_name+kind) synthesized
@@ -1943,11 +1967,22 @@ telemetry-gateway:
                 FormatTime(span.start_time, "%F"))
 
       transform/dienst_hersteller:
-        error_mode: ignore
+        error_mode: silent
         trace_statements:
           # A_28960 - Security Monitoring - Keine Weitergabe sicherheitsrelevanter Telemetriedaten
-          - delete_key(span.attributes, "app.installation.id")
-            where span.attributes["app.installation.id"] != nil
+          - context: span
+            statements:
+              - delete_key(span.attributes, "app.installation.id")
+              - delete_key(span.attributes, "client.address")
+              - delete_key(span.attributes, "http.client_ip")
+              - delete_key(span.attributes, "user.roles")
+
+          - context: spanevent
+            statements:
+              - delete_key(spanevent.attributes, "app.installation.id")
+              - delete_key(spanevent.attributes, "client.address")
+              - delete_key(spanevent.attributes, "http.client_ip")
+              - delete_key(spanevent.attributes, "user.roles")
 
       # sets `server.address` attribute for TI-SIEM and TI-SIM
       transform/siem_and_sim:
@@ -2018,10 +2053,71 @@ telemetry-gateway:
           - key: server.address
             from_attribute: net.host.name
             action: insert
+          - key: url.scheme
+            from_attribute: http.scheme
+            action: insert
         include:
           match_type: strict
           services:
             - "ZETA Guard PEP HTTP proxy"
+
+      # A_27260 / A_28783: spans leaving the cluster carry the route pattern (`http.route`, the
+      # nginx location) but never the concrete request target — it can contain identifiers (e.g.
+      # push keys) and, for decrypted ASL requests, the inner path and query that the PEP
+      # forwards to itself over loopback. nginx-otel sets the legacy `http.target` (unparsed URI
+      # incl. query), which is dropped. The semconv HTTP server span still requires `url.path`
+      # (and `url.query` if a query was sent), so both are kept with the scrubbed value
+      # `REDACTED`, as the semconv suggests for sensitive content. Must run after the filters,
+      # which still read url.path, and after the semantic-conventions migration.
+      transform/strip_request_target:
+        error_mode: ignore
+        trace_statements:
+          - context: span
+            conditions:
+              - resource.attributes["service.name"] == "ZETA Guard PEP HTTP proxy" and
+                span.kind == SPAN_KIND_SERVER
+            statements:
+              - set(span.attributes["url.query"], "REDACTED")
+                where IsMatch(span.attributes["http.target"], "\\?") or span.attributes["url.query"] != nil
+              - set(span.attributes["url.path"], "REDACTED")
+              - delete_key(span.attributes, "http.target")
+              - delete_key(span.attributes, "url.full")
+              - delete_key(span.attributes, "http.url")
+
+      # A_27260: nginx error_log lines (syslog/http_proxy) name the request target in
+      # `request: "GET /path?query HTTP/1.1"` and `upstream: "http://host/path?query"` — for the
+      # loopback hop of a decrypted ASL request that is the inner path and query. nginx cannot
+      # omit these fields, so they are masked on the way out. Access-log lines have a different
+      # shape (the leading `request: ` is error_log only) and are filtered at the source
+      # (`if=$log_access`). `$$1` is the collector's escape for a literal `$1`.
+      transform/redact_nginx_request_target:
+        error_mode: ignore
+        log_statements:
+          - context: log
+            conditions:
+              - resource.attributes["service.name"] == "ZETA Guard PEP HTTP proxy"
+            statements:
+              - 'replace_pattern(log.body, "(request: \"[A-Z]+ )[^\"]*\"", "$$1<redacted>\"") where IsString(log.body)'
+              - 'replace_pattern(log.body, "(upstream: \"[a-z]+://[^/\"]*)[^\"]*\"", "$$1/\"") where IsString(log.body)'
+              - 'replace_pattern(log.body, "(referrer: )\"[^\"]*\"", "$$1\"<redacted>\"") where IsString(log.body)'
+              - 'replace_pattern(log.attributes["message"], "(request: \"[A-Z]+ )[^\"]*\"", "$$1<redacted>\"") where IsString(log.attributes["message"])'
+              - 'replace_pattern(log.attributes["message"], "(upstream: \"[a-z]+://[^/\"]*)[^\"]*\"", "$$1/\"") where IsString(log.attributes["message"])'
+              - 'replace_pattern(log.attributes["message"], "(referrer: )\"[^\"]*\"", "$$1\"<redacted>\"") where IsString(log.attributes["message"])'
+
+      # A_27260 / A_25744: the PEP's access-log lines (syslog/http_proxy) carry the request line
+      # `"GET /path?query HTTP/1.1"`. They reach only the Diensthersteller's backend (ti_sim and
+      # ti_siem drop them), whose operator must not receive paths and queries that can carry
+      # identifiers. Method and HTTP version stay; the target is masked. The container's stdout
+      # is not affected. `$$1`/`$$2` are the collector's escape for a literal `$1`/`$2`.
+      transform/redact_access_request_target:
+        error_mode: ignore
+        log_statements:
+          - context: log
+            conditions:
+              - resource.attributes["service.name"] == "ZETA Guard PEP HTTP proxy"
+            statements:
+              - 'replace_pattern(log.body, "\"([A-Z]+) [^ \"]+( HTTP/[0-9.]+\")", "\"$$1 <redacted>$$2") where IsString(log.body)'
+              - 'replace_pattern(log.attributes["message"], "\"([A-Z]+) [^ \"]+( HTTP/[0-9.]+\")", "\"$$1 <redacted>$$2") where IsString(log.attributes["message"])'
 
       filter/security_kpis_corrected:
         error_mode: ignore
@@ -2043,11 +2139,10 @@ telemetry-gateway:
           - >-
             HasPrefix(resource.attributes["service.name"], "ZETA Guard ") and
             (
+              log.event_name == "zeta.attack_detected" or
               log.attributes["attackDetection.capecId"] != nil or
-              log.attributes["event_type"] == "authn_client_deleted" or
-              log.attributes["event_type"] == "authn_client_registered" or
-              log.attributes["event_type"] == "authn_client_registration_fail" or
-              log.attributes["event_type"] == "authn_token_created" or
+              IsMatch(log.event_name, "^zeta\\.authn\\..+$") or
+              IsMatch(log.attributes["event_type"], "^authn_.+") or
               log.attributes["opa.event_type"] == "decision_log"
             )
         metric_conditions:
@@ -2057,6 +2152,10 @@ telemetry-gateway:
               HasPrefix(metric.name, "attack.detection.") or
               HasPrefix(metric.name, "zeta_guard_kpi.")
             )
+        trace_conditions:
+          - resource.attributes["service.name"] == "ZETA Guard PEP HTTP proxy" and
+            span.kind == SPAN_KIND_INTERNAL
+          - span.attributes["attackDetection.capecId"] != nil
 
       filter/ti_sim:
         # removes all logs and metrics except those created by the resource server, and error/fatal logs created by ZETA guard
@@ -2102,8 +2201,13 @@ telemetry-gateway:
             not (
               HasPrefix(resource.attributes["service.name"], "ZETA Guard ") and
               (
+                log.event_name == "zeta.attack_detected" or
                 log.attributes["attackDetection.capecId"] != nil or
                 log.attributes["opa.event_type"] != nil or
+                log.event_name == "zeta.authn.client_deleted" or
+                log.event_name == "zeta.authn.client_registered" or
+                log.event_name == "zeta.authn.client_registration_failed" or
+                log.event_name == "zeta.authn.token_created" or
                 log.attributes["event_type"] == "authn_client_deleted" or
                 log.attributes["event_type"] == "authn_client_registered" or
                 log.attributes["event_type"] == "authn_client_registration_fail" or
@@ -2356,6 +2460,8 @@ telemetry-gateway:
           processors:
             - memory_limiter
             - filter/dienst_hersteller
+            - transform/redact_nginx_request_target
+            - transform/redact_access_request_target
             - transform/dienst_hersteller
             - transform/error_body
             - redaction/zeta_guard
@@ -2375,6 +2481,7 @@ telemetry-gateway:
             - memory_limiter
             - transform/log_severity_opa_errors
             - filter/ti_sim
+            - transform/redact_nginx_request_target
             - transform/error_body
             - transform/siem_and_sim
             - redaction/zeta_guard
@@ -2492,6 +2599,7 @@ telemetry-gateway:
             - memory_limiter
             - filter/dienst_hersteller
             - attributes/semantic_conventions_migration
+            - transform/strip_request_target
             - transform/dienst_hersteller
             - transform/keycloak_oauth_grant
             - redaction/zeta_guard
@@ -2511,6 +2619,7 @@ telemetry-gateway:
             - filter/ti_sim
             #- tail_sampling/ti_sim
             - attributes/semantic_conventions_migration
+            - transform/strip_request_target
             - transform/siem_and_sim
             - redaction/zeta_guard
             - batch
@@ -2524,6 +2633,7 @@ telemetry-gateway:
             - memory_limiter
             - filter/ti_siem
             - attributes/semantic_conventions_migration
+            - transform/strip_request_target
             - transform/siem_and_sim
             - redaction/zeta_guard
             - batch
