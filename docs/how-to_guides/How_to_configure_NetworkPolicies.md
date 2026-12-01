@@ -175,16 +175,18 @@ names resolve only via TI DNS, and the responders are reachable only through a
 TI connection. If that connection or DNS resolution is missing, or the
 category's IP list is empty or incomplete, ZETA Guard behaves as follows:
 
-| Check                                | Behaviour                                                                                                                                                                                                                                                              | Log                                                   |
-|--------------------------------------|------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|-------------------------------------------------------|
-| SMC-B certificate (`authserver`)     | With `ocspFailClosed: false` (default) the revocation status counts as undetermined and the token exchange continues. Only a "revoked" response denies it. With `ocspFailClosed: true` the token exchange is denied. The undetermined status is cached for one minute. | warning `OCSP request failed, response not available` |
-| ASL signer certificate (`pep-proxy`) | The ASL handshake continues, but M2 carries no OCSP response. `pep-proxy` retries after one minute. The ZETA client then queries the responder itself and needs access to it.                                                                                          | warning `refresh failed`                              |
-| TLS server certificate (`pep-proxy`) | nginx completes the TLS handshake without a stapled OCSP response.                                                                                                                                                                                                     | messages about `ssl_stapling` or the OCSP responder   |
+| Check                                | Behaviour                                                                                                                                                                                                                                               | Log                                                   |
+|--------------------------------------|---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|-------------------------------------------------------|
+| SMC-B certificate (`authserver`)     | The revocation status counts as undetermined. With `ocspFailClosed: true` (default) the token exchange is denied. With `ocspFailClosed: false` it continues, and only a "revoked" response denies it. The undetermined status is cached for one minute. | warning `OCSP request failed, response not available` |
+| ASL signer certificate (`pep-proxy`) | The ASL handshake continues, but M2 carries no OCSP response. `pep-proxy` retries after one minute. The ZETA client then queries the responder itself and needs access to it.                                                                           | warning `refresh failed`                              |
+| TLS server certificate (`pep-proxy`) | nginx completes the TLS handshake without a stapled OCSP response.                                                                                                                                                                                      | messages about `ssl_stapling` or the OCSP responder   |
 
 A blocked connection only surfaces after the connect timeout (for `authserver`
 `ocspConnectTimeoutMs`, 1 second by default), which can delay a token exchange
-accordingly. To deliberately skip OCSP in an environment without TI access,
-set `provisioningProcessor.tslOcspEnabled: false` (`authserver`) and
+accordingly. With the default `ocspFailClosed: true` an unreachable SMC-B
+responder blocks every SMC-B token exchange. To deliberately skip OCSP in an
+environment without TI access, set `provisioningProcessor.tslOcspEnabled: false`
+(`authserver`) and
 `pepproxy.aslOcsp: "off"` (`pep-proxy`). This is not intended for PU
 (A_24624-01).
 

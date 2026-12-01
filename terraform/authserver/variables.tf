@@ -184,6 +184,25 @@ variable "pdp_scopes" {
   }
 }
 
+# The sync reads every client of the realm, one admin API page at a time, so its
+# run time grows with the number of clients (see client-scope-sync.tf).
+variable "sync_existing_client_scopes" {
+  description = "Add realm optional scopes (pdp_scopes, notification scopes) that are missing on clients already registered through DCR. Runs whenever the scope list changes and reads every client of the realm, so enable it only for realms with few clients."
+  type        = bool
+  default     = false
+}
+
+variable "sync_existing_client_scopes_max_clients" {
+  description = "Upper limit for sync_existing_client_scopes: if the realm has more clients, the sync fails with exit status 3 before it reads any client."
+  type        = number
+  default     = 10000
+
+  validation {
+    condition     = var.sync_existing_client_scopes_max_clients >= 1 && floor(var.sync_existing_client_scopes_max_clients) == var.sync_existing_client_scopes_max_clients
+    error_message = "sync_existing_client_scopes_max_clients must be a positive whole number."
+  }
+}
+
 variable "use_vau_db_enc" {
   description = "Whether to apply client side encryption to this realm. Use recommended only if you have to run in a trusted execution environment (German VAU)."
   type        = bool

@@ -48,15 +48,38 @@ graph LR;
 
 - **Authserver (Keycloak)** — runs on Quarkus with built-in OpenTelemetry
   instrumentation. Emits traces, metrics, and logs via OTLP to the
-  telemetry-gateway, and also writes logs to stdout.
+  telemetry-gateway, and also writes operational logs to stdout. Security
+  events (`authn_*`) and attack detections are sent via OTLP only and never
+  written to stdout (see [Security events and attack detections](#security-events-and-attack-detections)).
 - **PEP proxy (NGINX + Rust module)** — emits traces via the native NGINX
   OpenTelemetry module (`ngx_otel_module`), nginx logs go to stdout and via syslog
-  to the telemetry-gateway. `ngx_pep` emits traces, logs, and metrics via OTLP separately.
+  to the telemetry-gateway. `ngx_pep` emits traces, logs, and metrics via OTLP separately
+  and writes its operational logs to stdout, except for attack detections.
   It re-parents its spans under the `ngx_otel_module` spans, and emits [Trace Context](https://www.w3.org/TR/trace-context/)
   headers for outbound requests.
 - **OPA / OPA simulation (policy engine)** — emit traces (OTLP) and metrics, and
   push decision logs and status updates to the telemetry-gateway through
   OPA's own mechanism.
+
+### Security events and attack detections
+
+Security events (`authn_*`) and attack detections reach TI-SIEM through the
+telemetry-gateway only. They are not written to the standard output of the
+authserver or the PEP, so the operator cannot read them with `kubectl logs` or
+through a log collector, in particular not the client IP they carry (A_28960,
+A_28964). Operational messages stay on stdout and carry no `attackDetection.*`
+fields.
+
+The filters of the telemetry-gateway (`filter/dienst_hersteller`) act on the
+OTLP path only, which is why the stdout path has to be closed at the source.
+Without the OTLP export (no `OTEL_EXPORTER_OTLP_ENDPOINT` at the PEP, or a
+failed exporter start) the PEP keeps writing attack detections to stdout, as
+there is no other output.
+
+Whatever the container runtime or the operator's log collection has already
+stored stays there; the guard has no influence on it. Data in the
+telemetry-gateway's sending queue is retained for up to about 30 minutes when
+an export fails (see [Sending-queue persistence](#sending-queue-persistence-and-platform-constraints)).
 
 All signals are collected and processed by the telemetry-gateway (an
 [OpenTelemetry Collector](https://opentelemetry.io/docs/collector/); the
@@ -190,7 +213,10 @@ telemetry are summarized here:
   is
   deleted. Request bodies are never logged or attached to spans, so personal
   data
-  cannot leak into telemetry that way.
+  cannot leak into telemetry that way. The same applies to the path of
+  decrypted ASL requests: only the outer ASL request is visible in spans, the
+  inner path and query never are (see
+  [Telemetry attributes](../reference/Telemetry_attributes.md)).
 - A `semantic_conventions_migration` processor renames the PEP's older-style
   attributes to current OpenTelemetry semantic conventions. This is a temporary
   workaround and is expected to be removed; it applies only to the

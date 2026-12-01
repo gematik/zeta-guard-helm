@@ -2,7 +2,7 @@ apiVersion: v2
 name: zeta-testenv
 description: ZETA Guard test installation
 type: application
-version: 2.0.4
+version: 2.0.7
 dependencies:
   - name: testfachdienst
     version: 0.0.1
@@ -23,7 +23,7 @@ dependencies:
     alias: testMonitoringService
     condition: testMonitoringServiceEnabled
   - name: zeta-guard
-    version: 2.0.4
+    version: 2.0.7
     tags:
       - zeta-guard
   - name: testdriver-smcb
@@ -36,6 +36,18 @@ dependencies:
     condition: testdriver-oidc.enabled
     tags:
       - testdriver-oidc
+  - name: testdriver-smcb
+    version: 0.0.1
+    alias: testdriver12
+    condition: testdriver12.enabled
+    tags:
+      - testdriver12
+  - name: testdriver-smcb
+    version: 0.0.1
+    alias: testdriver13
+    condition: testdriver13.enabled
+    tags:
+      - testdriver13
   - name: nativedriver
     version: 0.0.1
     tags:

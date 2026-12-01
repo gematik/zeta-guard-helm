@@ -277,10 +277,10 @@ This returns **two** components on stages with `enable_sekidp = true`, and they
 are told apart by their name, not by their provider ID. Match them carefully —
 importing one under the other's address rotates a signing key:
 
-| `name`                | Terraform address                                                                                    |
-|-----------------------|------------------------------------------------------------------------------------------------------|
-| `ES256-generated-key` | `keycloak_realm_keystore_ecdsa_generated.es256`                                                      |
-| `ecdsa-generated`     | `keycloak_realm_keystore_ecdsa_generated.entity_statement_sig[0]` (only with `enable_sekidp = true`) |
+| `name`                | Terraform address                                                                                                                |
+|-----------------------|----------------------------------------------------------------------------------------------------------------------------------|
+| `ES256-generated-key` | `keycloak_realm_keystore_ecdsa_generated.es256`                                                                                  |
+| `ecdsa-generated`     | `keycloak_realm_keystore_ecdsa_generated.entity_statement_sig[0]` (only with `enable_sekidp = true`, not with HSM token signing) |
 
 ### Step 3 — import
 
@@ -334,7 +334,8 @@ Stages with extra features have more addresses. Import them the same way:
 
 - `enable_sekidp = true` —
   `keycloak_realm_keystore_ecdsa_generated.entity_statement_sig[0]`
-  (the component named `ecdsa-generated`, see the table above),
+  (the component named `ecdsa-generated`, see the table above; not with
+  `hsm_token_signing_enabled = true`),
   `keycloak_required_action.verify_profile_disabled[0]`
   (`zeta-guard/VERIFY_PROFILE`,
   see the note at `terraform/authserver/sekidp.tf`),

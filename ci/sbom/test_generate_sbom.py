@@ -299,6 +299,20 @@ class BuildBom(unittest.TestCase):
         json.dumps(bom)
         self.assertEqual(bom["metadata"]["component"]["version"], "1")
 
+    def test_dedupe_charts_aliases(self):
+        comps = [
+            {"type": "application", "name": "testdriver-smcb", "version": "0.0.1",
+             "bom-ref": "chart:testdriver-smcb:0.0.1"},
+            {"type": "application", "name": "testdriver-smcb", "version": "0.0.1",
+             "bom-ref": "chart:testdriver-smcb:0.0.1"},
+            {"type": "container", "name": "x", "version": "1",
+             "bom-ref": "img:x:1"},
+        ]
+        out = g.dedupe_charts(comps)
+        self.assertEqual(
+            [c["bom-ref"] for c in out],
+            ["chart:testdriver-smcb:0.0.1", "img:x:1"],
+        )
 
 if __name__ == "__main__":
     unittest.main()

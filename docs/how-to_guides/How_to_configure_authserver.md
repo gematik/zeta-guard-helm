@@ -179,10 +179,11 @@ audience_scope_name = "zero:audience"     # Name of the audience scope (see the 
 keycloak_namespace  = "zeta-demo"         # Kubernetes namespace where Keycloak runs
 
 # Optional — shown with their defaults
-# insecure_tls   = false  # Set to true if using self-signed certificates
-# use_kubernetes = true   # Set to false for local mode (no K8s backend)
-# audience       = ""     # Explicit audience value; empty derives it from keycloak_url
-# pdp_scopes     = []     # Additional PDP scopes, e.g. ["zero:read", "practitionerAccount.crud"]
+# insecure_tls                = false  # Set to true if using self-signed certificates
+# use_kubernetes              = true   # Set to false for local mode (no K8s backend)
+# audience                    = ""     # Explicit audience value; empty derives it from keycloak_url
+# pdp_scopes                  = []     # Additional PDP scopes, e.g. ["zero:read", "practitionerAccount.crud"]
+# sync_existing_client_scopes = false  # Also add new scopes to existing DCR clients; reads every client
 ```
 
 ### Complete variable reference
@@ -206,18 +207,20 @@ Variables marked **required** have no default; an apply without them fails.
 
 #### Scopes and audience
 
-| Variable              | Type         | Default      | Description                                                                                                                                              |
-|-----------------------|--------------|--------------|----------------------------------------------------------------------------------------------------------------------------------------------------------|
-| `audience_scope_name` | string       | **required** | Name of the audience scope. It carries the protocol mappers that inject the claims the PEP validates — see the note below.                               |
-| `audience`            | string       | `""`         | Explicit audience value for the mappers. Empty derives it from `keycloak_url` (minus `/auth`). Required when `keycloak_url` points at an admin hostname. |
-| `pdp_scopes`          | list(string) | `[]`         | Additional PDP scopes, created as realm optional scopes. They carry **no** claim mapper, so they cannot replace the audience scope.                      |
+| Variable                                  | Type         | Default      | Description                                                                                                                                                                                                                                                                                                                               |
+|-------------------------------------------|--------------|--------------|-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| `audience_scope_name`                     | string       | **required** | Name of the audience scope. It carries the protocol mappers that inject the claims the PEP validates — see the note below.                                                                                                                                                                                                                |
+| `audience`                                | string       | `""`         | Explicit audience value for the mappers. Empty derives it from `keycloak_url` (minus `/auth`). Required when `keycloak_url` points at an admin hostname.                                                                                                                                                                                  |
+| `pdp_scopes`                              | list(string) | `[]`         | Additional PDP scopes, created as realm optional scopes. A new scope reaches clients registered afterwards; clients already registered through DCR get it only with `sync_existing_client_scopes`. A removed scope is deleted and disappears from all clients. They carry **no** claim mapper, so they cannot replace the audience scope. |
+| `sync_existing_client_scopes`             | bool         | `false`      | Also add new realm optional scopes (`pdp_scopes`, notification scopes) to clients already registered through DCR. Runs on every apply that changes the scope list and reads every client of the realm, which takes hours with millions of clients. Enable it only for realms with few clients.                                            |
+| `sync_existing_client_scopes_max_clients` | number       | `10000`      | Upper limit for `sync_existing_client_scopes`. With more clients in the realm the apply fails with `exit status 3` before any client is read.                                                                                                                                                                                             |
 
 #### Identity providers
 
-| Variable                      | Type   | Default        | Description                                                                                                                                                                                                                                                    |
-|-------------------------------|--------|----------------|----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| `smc_b_client_secret`         | string | `"**********"` | Client secret of the SMC-B identity provider. Ephemeral, written through the provider's write-only argument — not persisted in the state.                                                                                                                      |
-| `smc_b_client_secret_version` | number | `1`            | Increment whenever `smc_b_client_secret` changes. A write-only argument is invisible to Terraform after the apply, so a changed secret alone produces no diff.                                                                                                 |
+| Variable                      | Type   | Default        | Description                                                                                                                                                                                                                        |
+|-------------------------------|--------|----------------|------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| `smc_b_client_secret`         | string | `"**********"` | Client secret of the SMC-B identity provider. Ephemeral, written through the provider's write-only argument — not persisted in the state.                                                                                          |
+| `smc_b_client_secret_version` | number | `1`            | Increment whenever `smc_b_client_secret` changes. A write-only argument is invisible to Terraform after the apply, so a changed secret alone produces no diff.                                                                     |
 | `enable_sekidp`               | bool   | `false`        | Register the `zeta-sekidp-oidc` IdP, the mobile browser/first-login flows, the entity-statement keys and the email-binding scopes. The Fedmaster URL is provisioned via `provisioningProcessor.federationMaster` in `values.yaml`. |
 
 #### Email binding (OTP delivery)
@@ -1180,7 +1183,7 @@ zeta-guard:
       smcB:
         ocspConnectTimeoutMs: 1000    # connect timeout of the OCSP request (ms)
         ocspReadTimeoutMs: 3000       # read timeout of the OCSP request (ms)
-        ocspFailClosed: false         # deny only on REVOKED; allow undetermined status (fail-open)
+        ocspFailClosed: true          # also deny when the status cannot be determined (fail-closed)
 ```
 
 This sets
@@ -1191,17 +1194,20 @@ This sets
 |-------------------------------------------------|-----------------------------------------------------|---------|
 | `authserver.provider.smcB.ocspConnectTimeoutMs` | Connect timeout of the SMC-B OCSP request (ms)      | `1000`  |
 | `authserver.provider.smcB.ocspReadTimeoutMs`    | Read timeout of the SMC-B OCSP request (ms)         | `3000`  |
-| `authserver.provider.smcB.ocspFailClosed`       | Also deny when the OCSP status cannot be determined | `false` |
+| `authserver.provider.smcB.ocspFailClosed`       | Also deny when the OCSP status cannot be determined | `true`  |
 
-By default (`ocspFailClosed: false`) the check is **fail-open**: only a
-positively `REVOKED` certificate is rejected (`invalid_token`); any undetermined
-result — OCSP responder unreachable, timeout, or status `unknown` — 
-is **allowed** so token issuance keeps working during an OCSP responder outage 
-or maintenance window. Set `ocspFailClosed: true` to **fail-closed**, i.e. also 
-reject when the revocation status cannot be determined (stricter, in line with 
-TUC_PKI_006, gemSpec_PKI). A `REVOKED` certificate is always rejected regardless
-of this setting; and when no OCSP signer truststore is configured the check is
-disabled entirely (test environments only).
+By default (`ocspFailClosed: true`) the check is **fail-closed**: the token
+exchange is rejected (`invalid_token`) for a `REVOKED` certificate and also when
+the revocation status cannot be determined — OCSP responder unreachable,
+timeout, or status `unknown` (in line with TUC_PKI_006, gemSpec_PKI). The
+authserver therefore needs a working connection to the SMC-B OCSP responders,
+see [NetworkPolicies](How_to_configure_NetworkPolicies.md). Set
+`ocspFailClosed: false` to **fail-open**, i.e. reject only a `REVOKED`
+certificate and allow an undetermined status, so token issuance keeps working
+during an OCSP responder outage or maintenance window. A `REVOKED` certificate
+is always rejected regardless of this setting; and when no OCSP signer
+truststore is configured the check is disabled entirely (test environments
+only).
 
 ---
 

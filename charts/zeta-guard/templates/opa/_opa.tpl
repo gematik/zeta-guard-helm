@@ -132,14 +132,17 @@ bundles:
       min_delay_seconds: {{ $ctx.Values.opa.bundle.polling.min_delay_seconds }}
       max_delay_seconds: {{ $ctx.Values.opa.bundle.polling.max_delay_seconds }}
     {{- $verif := .verification | default $ctx.Values.opa.bundle.verification }}
-    {{- if and $verif.enabled $verif.keyId }}
+    {{- if $verif.enabled }}
+    {{- if or (not $verif.keyId) (eq (len (trim $verif.keyId)) 0) }}
+    {{- fail "a non empty value opa.bundle.verification.keyId is mandantory" }}
+    {{- end }}
     signing:
       keyid: {{ $verif.keyId | quote }}
       {{- if $verif.scope }}
       scope: {{ $verif.scope | quote }}
       {{- end }}
     {{- end }}
-{{- if and $verif.enabled $verif.keyId }}
+{{- if $verif.enabled }}
 keys:
   {{ $verif.keyId }}:
     algorithm: {{ default "ES256" $verif.algorithm }}

@@ -249,6 +249,19 @@ def unique_bom_refs(components):
     return components
 
 
+def dedupe_charts(components):
+    """A sub-chart included several times via `alias` (same name and version)
+    is a single component."""
+    seen, out = set(), []
+    for c in components:
+        if c["type"] == "application":
+            if c["bom-ref"] in seen:
+                continue
+            seen.add(c["bom-ref"])
+        out.append(c)
+    return out
+
+
 def subchart_description(chart, dep):
     """Description from the sub-chart's own Chart.yaml: vendored tarball (remote dependency) or
     directory (local sub-chart); '' when neither is present."""
@@ -379,6 +392,7 @@ def main():
     components = [image_component(img, images[img][0], digests[img][0], images[img][1]) for img in sorted(images)]
     components = unique_bom_refs(disambiguate_names(components))
     components += [subchart_component(d, subchart_description(a.chart, d)) for d in chart_meta.get("dependencies", [])]
+    components = dedupe_charts(components)
 
     with open(out, "w") as fh:
         json.dump(build_bom(chart_meta, components, nested_images(a.subchart_sbom)), fh, indent=2)

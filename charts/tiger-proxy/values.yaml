@@ -99,6 +99,10 @@ proxyConfig:
       to: http://testdriver-oidc
     - from: /proxy
       to: http://testdriver-smcb/proxy
+    - from: /td-12
+      to: http://testdriver12
+    - from: /td-13
+      to: http://testdriver13
     - from: /nativeproxy
       to: http://nativedriver/nativeproxy
     - from: /opa

@@ -12,7 +12,7 @@ devMode: false
 replicaCount: 1
 
 image:
-  tag: latest
+  tag: 2.0.4
   repository: tiger-testsuite/frontend
 imagePullPolicy: Always
 

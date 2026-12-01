@@ -27,6 +27,7 @@ opa:
   bundle:
     enabled: true
     resource: "sbom-render-only"
+    keyId: "signer"
   simulation:
     enabled: true
   rolloutRestart:

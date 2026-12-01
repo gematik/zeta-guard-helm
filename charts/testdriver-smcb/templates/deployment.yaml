@@ -1,27 +1,27 @@
 {{- $authMode := "SMB" -}}
 {{- if not (has $authMode (list "SMB" "OIDC")) -}}
-  {{- fail "testdriver-smcb.authMode must be either SMB or OIDC" -}}
+  {{- fail (printf "%s.authMode must be either SMB or OIDC" .Chart.Name) -}}
 {{- end -}}
 {{- if eq $authMode "SMB" -}}
-  {{- $_ := required "testdriver-smcb.smcbCertificateFileName is required when authMode is SMB" .Values.smcbCertificateFileName -}}
-  {{- $_ := required "testdriver-smcb.smcbCertificateAlias is required when authMode is SMB" .Values.smcbCertificateAlias -}}
+  {{- $_ := required (printf "%s.smcbCertificateFileName is required when authMode is SMB" .Chart.Name) .Values.smcbCertificateFileName -}}
+  {{- $_ := required (printf "%s.smcbCertificateAlias is required when authMode is SMB" .Chart.Name) .Values.smcbCertificateAlias -}}
 {{- end -}}
 apiVersion: apps/v1
 kind: Deployment
 metadata:
-  name: testdriver-smcb
+  name: {{ .Chart.Name }}
   labels:
-    component: testdriver-smcb
+    component: {{ .Chart.Name }}
 spec:
   replicas: {{ .Values.replicaCount }}
   selector:
     matchLabels:
-      app: testdriver-smcb
+      app: {{ .Chart.Name }}
   template:
     metadata:
       labels:
-        app: testdriver-smcb
-        component: testdriver-smcb
+        app: {{ .Chart.Name }}
+        component: {{ .Chart.Name }}
       {{- if .Values.devMode }}
       annotations:
         zeta.dev/rollout-timestamp: "{{ now | unixEpoch }}"
@@ -43,7 +43,7 @@ spec:
       {{- template "global.tigerDNSRedirect" . }}
     {{- end }}
       containers:
-        - name: testdriver-smcb
+        - name: {{ .Chart.Name }}
           image: "{{ default (printf "%s%s" .Values.global.registry_host .Values.registry_name) .Values.image.registry }}{{ .Values.image.repository }}:{{ .Values.image.tag }}"
           imagePullPolicy: "{{ .Values.imagePullPolicy }}"
           {{- with .Values.containerSecurityContext }}

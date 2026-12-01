@@ -14,7 +14,10 @@ resource "keycloak_realm_events" "zeta_realm_events" {
   admin_events_enabled = false
 
   events_listeners = [
-    "jboss-logging",
+    # No "jboss-logging" on purpose (A_25744): it writes every event with ipAddress,
+    # userId, clientId and sessionId to stdout, and offers no option to leave these
+    # fields out.
+
     # Session revocation: turns logouts, grant revocations and admin session
     # deletes into block-list entries the PEPs consume over SSE.
     "zeta-guard-revocation-events",

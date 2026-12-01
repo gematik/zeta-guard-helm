@@ -6,7 +6,7 @@ enabled: true
 registry_name: ""
 image:
   repository: hsm_sim
-  tag: 2.0.1
+  tag: 2.0.2
 imagePullPolicy: Always
 imagePullSecrets: [ ]
 podLabels: {}

@@ -208,6 +208,36 @@ testdriver-oidc:
     seccompProfile:
       type: RuntimeDefault
 
+testdriver12:
+  enabled: false
+  ingressEnabled: true
+  pathPrefix: /td-12
+  legacyPaths: false
+  image:
+    tag: 1.2.2
+  PoppToken: "eyJhbGciOiJFUzI1NiIsInR5cCI6InZuZC50ZWxlbWF0aWsucG9wcCtqd3QiLCJraWQiOiJhbGlhcyJ9.eyJpYXQiOjE3OTM2MjM5NTcsInZlcnNpb24iOiIxLjAuMCIsImlzcyI6Imh0dHA6Ly90aWdlci1wcm94eS9wb3BwIiwicHJvb2ZNZXRob2QiOiJlaGMtcHJhY3RpdGlvbmVyLXVzZXIteDUwOSIsInBhdGllbnRQcm9vZlRpbWUiOjE3OTM2MjAzNTcsInBhdGllbnRJZCI6IlgxMTA2Mzk0OTEiLCJpbnN1cmVySWQiOiIxMDk1MDA5NjkiLCJhY3RvcklkIjoiMS0yMDAwMDMwMDEzOSIsImFjdG9yUHJvZmVzc2lvbk9pZCI6IjEuMi4yNzYuMC43Ni40LjMyIn0.mVn6JqtEgrO-jlYeWWlNciTIMc2zPEBNi92s_2J8eAiOORw9H6MxWBP9_iTUEIGbKsHZtOaQDimMBGoA7dI9ow"
+  serviceAccount:
+    create: true
+    name: testdriver12
+  podSecurityContext:
+    seccompProfile:
+      type: RuntimeDefault
+
+testdriver13:
+  enabled: false
+  ingressEnabled: true
+  pathPrefix: /td-13
+  legacyPaths: false
+  image:
+    tag: 1.3.5
+  PoppToken: "eyJhbGciOiJFUzI1NiIsInR5cCI6InZuZC50ZWxlbWF0aWsucG9wcCtqd3QiLCJraWQiOiJhbGlhcyJ9.eyJpYXQiOjE3OTM2MjM5NTcsInZlcnNpb24iOiIxLjAuMCIsImlzcyI6Imh0dHA6Ly90aWdlci1wcm94eS9wb3BwIiwicHJvb2ZNZXRob2QiOiJlaGMtcHJhY3RpdGlvbmVyLXVzZXIteDUwOSIsInBhdGllbnRQcm9vZlRpbWUiOjE3OTM2MjAzNTcsInBhdGllbnRJZCI6IlgxMTA2Mzk0OTEiLCJpbnN1cmVySWQiOiIxMDk1MDA5NjkiLCJhY3RvcklkIjoiMS0yMDAwMDMwMDEzOSIsImFjdG9yUHJvZmVzc2lvbk9pZCI6IjEuMi4yNzYuMC43Ni40LjMyIn0.mVn6JqtEgrO-jlYeWWlNciTIMc2zPEBNi92s_2J8eAiOORw9H6MxWBP9_iTUEIGbKsHZtOaQDimMBGoA7dI9ow"
+  serviceAccount:
+    create: true
+    name: testdriver13
+  podSecurityContext:
+    seccompProfile:
+      type: RuntimeDefault
+
 nativedriver:
   PoppToken: "eyJhbGciOiJFUzI1NiIsInR5cCI6InZuZC50ZWxlbWF0aWsucG9wcCtqd3QiLCJraWQiOiJhbGlhcyJ9.eyJpYXQiOjE3OTM2MjM5NTcsInZlcnNpb24iOiIxLjAuMCIsImlzcyI6Imh0dHA6Ly90aWdlci1wcm94eS9wb3BwIiwicHJvb2ZNZXRob2QiOiJlaGMtcHJhY3RpdGlvbmVyLXVzZXIteDUwOSIsInBhdGllbnRQcm9vZlRpbWUiOjE3OTM2MjAzNTcsInBhdGllbnRJZCI6IlgxMTA2Mzk0OTEiLCJpbnN1cmVySWQiOiIxMDk1MDA5NjkiLCJhY3RvcklkIjoiMS0yMDAwMDMwMDEzOSIsImFjdG9yUHJvZmVzc2lvbk9pZCI6IjEuMi4yNzYuMC43Ni40LjMyIn0.mVn6JqtEgrO-jlYeWWlNciTIMc2zPEBNi92s_2J8eAiOORw9H6MxWBP9_iTUEIGbKsHZtOaQDimMBGoA7dI9ow"
   serviceAccount:

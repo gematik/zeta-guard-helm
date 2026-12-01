@@ -129,3 +129,11 @@ location {{ .path }}/ {
 {{- end }}
 {{- $paths | uniq | toJson -}}
 {{- end }}
+
+{{- /* Body size limit for the PEP minions; empty when ingressMinionAnnotations
+     sets nginx.org/client-max-body-size itself. */ -}}
+{{- define "zeta-guard.ingress-pep-body-size" -}}
+{{- if not (hasKey (.Values.ingressMinionAnnotations | default dict) "nginx.org/client-max-body-size") -}}
+{{- ((.Values.pepproxy).nginxConf).clientMaxBodySize | default "" -}}
+{{- end -}}
+{{- end }}

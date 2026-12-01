@@ -21,6 +21,9 @@ metadata:
     {{- if .Values.nginxIngressLbMethod }}
     nginx.org/lb-method: "hash $zeta_route consistent"
     {{- end }}
+    {{- with include "zeta-guard.ingress-pep-body-size" . }}
+    nginx.org/client-max-body-size: {{ . | quote }}
+    {{- end }}
     {{- end }}
     {{- with .Values.ingressMinionAnnotations }}
     {{- toYaml . | nindent 4 }}
