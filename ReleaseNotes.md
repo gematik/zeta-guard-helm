@@ -2,6 +2,12 @@
 
 # Release Notes ZETA Guard Helm Charts
 
+## Release 1.2.8
+
+## changed:
+
+- updates PostgreSQL-Image to postgresql:17.12-standard-trixie
+
 ## Release 1.2.7
 
 ### fixed:
