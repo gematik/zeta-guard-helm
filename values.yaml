@@ -287,7 +287,7 @@ zeta-guard:
   authServerMetricsEnabled: true
   authServerTracingEnabled: true
   cloudnativePg:
-    imageName: ghcr.io/cloudnative-pg/postgresql:17.10-standard-trixie
+    imageName: ghcr.io/cloudnative-pg/postgresql:17.12-standard-trixie
   gematikConnectionEnabled: false
   # Name of the Kubernetes Secret containing the gematik certificate chain for
   # verifying the cosign signature of the provisioning data image. The Secret

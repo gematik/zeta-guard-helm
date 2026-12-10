@@ -93,7 +93,7 @@ authserver:
   genesisHash:
   image:
     repository: keycloak-zeta
-    tag: 1.2.5
+    tag: 1.2.6
   imagePullPolicy: Always
   imagePullSecrets: [ ]
   # authserver.podLabels is a map of labels to add to the authserver pod.
@@ -195,7 +195,7 @@ pepproxy:
   replicaCount: 1
   image:
     repository: ngx_pep
-    tag: 1.2.3
+    tag: 1.2.4
   imagePullPolicy: Always
   imagePullSecrets: [ ]
   # pepproxy.podLabels is a map of labels to add to the pepproxy pod.
@@ -307,7 +307,7 @@ cloudnativeDbSchema: "public"
 # For production use instances >= 3 to avoid a single point of failure.
 cloudnativePg:
   instances: 1
-  imageName: europe-west3-docker.pkg.dev/gematik-pt-zeta-prod/zeta-dcr/postgres:17.9-standard-trixie
+  imageName: europe-west3-docker.pkg.dev/gematik-pt-zeta-prod/zeta-dcr/postgres:17.12-standard-trixie
   resources:
     requests:
       cpu: 500m
@@ -374,7 +374,7 @@ nginx-ingress:
       name: nginx
     image:
       repository: "europe-west3-docker.pkg.dev/gematik-pt-zeta-prod/zeta-dcr/nginx-ingress"
-      tag: 1.2.3
+      tag: 1.2.4
     service:
       # Default for standalone/cloud installs.
       type: LoadBalancer
