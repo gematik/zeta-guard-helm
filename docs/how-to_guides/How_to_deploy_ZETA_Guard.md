@@ -23,6 +23,10 @@ at [charts/zeta-guard/values.yaml](../../charts/zeta-guard/values.yaml),
 `authserver.admin.username` and `authserver.admin.password`.
 Additionally, `authserver.genesisHash` and `authserver.smcbHashingPepper` need
 to be set on the initial deployment.
+If the chart is rendered without cluster access (`helm template`, GitOps tools
+such as Argo CD), also set `authserver.pepSharedSecret` or reference your own
+Secret via `authserver.pepSharedSecretRef`; otherwise every rendering generates
+a new secret between PEP and authserver.
 
 ### OPA bundle registry credentials (optional)
 

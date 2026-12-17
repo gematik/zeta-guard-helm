@@ -159,7 +159,17 @@ spec:
               mountPath: /etc/nginx/issuer_cert.pem
               subPath: issuer_cert.pem
               readOnly: true
+            {{- if .Values.pepproxy.aslOcspSignerCert }}
+            - name: asl-ocsp-signer-cert
+              mountPath: /etc/nginx/ocsp_signer_cert.pem
+              subPath: ocsp_signer_cert.pem
+              readOnly: true
             {{- end }}
+            {{- end }}
+            - name: pep-authserver-shared-secret
+              mountPath: /etc/nginx/pep-auth.conf
+              subPath: pep-auth.conf
+              readOnly: true
             - name: nginx-cache
               mountPath: /var/cache/nginx
             - name: nginx-run
@@ -255,7 +265,23 @@ spec:
             items:
               - key: issuer-cert
                 path: "issuer_cert.pem"
+        {{- if .Values.pepproxy.aslOcspSignerCert }}
+        - name: asl-ocsp-signer-cert
+          secret:
+            secretName: asl-identity
+            items:
+              - key: ocsp-signer-cert
+                path: "ocsp_signer_cert.pem"
         {{- end }}
+        {{- end }}
+        {{- /* the zeta-pep-auth directive for the authserver locations (authserver/pep-shared-secret.yaml) */}}
+        - name: pep-authserver-shared-secret
+          secret:
+            secretName: {{ .Values.authserver.pepSharedSecretRef | default "pep-authserver-shared-secret" | quote }}
+            defaultMode: 0444
+            items:
+              - key: pep-auth.conf
+                path: pep-auth.conf
         - name: nginx-cache
           emptyDir: {}
         - name: nginx-run

@@ -2,7 +2,8 @@
 {{- /* Minion of ingress-admin-master.yaml: /auth on the dedicated admin hostname,
      including the admin REST API, the console and the master realm that issues their
      access token — that is the point of this hostname. Nothing here is denied except
-     the revocation endpoint below; the denials live on the public hostname. */ -}}
+     the revocation endpoint and the zeta resource below; the other denials live on the
+     public hostname. */ -}}
 {{- if and .Values.ingressEnabled .Values.authserver.adminHostname .Values.nginxIngressEnabled }}
 apiVersion: networking.k8s.io/v1
 kind: Ingress
@@ -11,6 +12,15 @@ metadata:
   labels:
     {{- include "ingress.labels" . | nindent 4 }}
   annotations:
+    {{- /* A duplicate mapping key is accepted silently — helm template and helm lint --strict
+         take the last one — so an operator annotation of the same
+         name as one of the chart's own would drop a value without a word. Rejected here
+         instead, which also keeps the order in this template from mattering. */}}
+    {{- range list "nginx.org/mergeable-ingress-type" "nginx.org/lb-method" "nginx.org/ssl-services" "nginx.org/location-snippets" }}
+    {{- if hasKey ($.Values.ingressAdminAnnotations | default dict) . }}
+    {{- fail (printf "ingressAdminAnnotations: %q is set by the chart and cannot be overridden" .) }}
+    {{- end }}
+    {{- end }}
     nginx.org/mergeable-ingress-type: "minion"
     {{- if .Values.nginxIngressLbMethod }}
     {{- /* Same reason as the public /auth ingress: zeta-guard-nonce is per-node. Not
@@ -31,6 +41,16 @@ metadata:
       location ~ ^/auth/realms/[^/]+/zeta-guard-revocation {
           return 404;
       }
+      # The zeta resource (client management, e-mail binding and change, userinfo/email)
+      # serves no admin purpose, and its client management and e-mail endpoints take the
+      # caller from the PEP-set zeta-client-data header. Nothing on this hostname passes
+      # the PEP, so the whole resource is closed here, for every realm and spelling.
+      location ~* ^/auth/realms/[^/]+/zeta(/|$) {
+          return 404;
+      }
+    {{- with .Values.ingressAdminAnnotations }}
+    {{- toYaml . | nindent 4 }}
+    {{- end }}
 spec:
   ingressClassName: {{ .Values.ingressClassName }}
   {{- if .Values.openshiftIngress.enabled }}
@@ -43,6 +63,7 @@ spec:
     - host: {{ .Values.authserver.adminHostname | quote }}
       http:
         paths:
+          {{- include "zeta-guard.ingress-admin-zeta-paths" . | trim | nindent 10 }}
           - path: /auth
             pathType: Prefix
             backend:

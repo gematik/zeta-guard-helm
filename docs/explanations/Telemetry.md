@@ -76,6 +76,24 @@ Without the OTLP export (no `OTEL_EXPORTER_OTLP_ENDPOINT` at the PEP, or a
 failed exporter start) the PEP keeps writing attack detections to stdout, as
 there is no other output.
 
+The Keycloak HTTP access log is off by default (`authserver.accessLog.enabled:
+false`, A_25744, A_27260). Its default pattern writes the client address and the
+request line with the query string (`client_id`, `login_hint`, `state`) to
+stdout, which the operator reads with `kubectl logs`. Do not enable it in
+production. It is meant for development and test environments without real user
+data. The telemetry-gateway drops these lines from the operator's backend
+(`filter/dienst_hersteller`) even when the log is enabled, but that does not
+protect the standard output.
+
+The access logs of the PEP (`log_format zeta_access`) and of the NGINX Ingress
+Controller carry no client address, `X-Forwarded-For`, User-Agent, Referer or
+request target (A_28960, A_25744). nginx error lines always name the client
+address, so the PEP writes only `crit` errors to stdout. Other nginx errors, such
+as failed upstream connections or timeouts, reach the operator only through the
+telemetry-gateway (`logs/dienst_hersteller`, client address masked). To see them,
+replace the `debug` placeholder exporter of that pipeline with your own exporter.
+The logs of `ngx_pep` itself stay on stdout.
+
 Whatever the container runtime or the operator's log collection has already
 stored stays there; the guard has no influence on it. Data in the
 telemetry-gateway's sending queue is retained for up to about 30 minutes when
@@ -191,7 +209,7 @@ important for observability in general (correlating signals to a component):
 | Authserver                                       | `ZETA Guard PDP authorization server`       |
 | OPA                                              | `ZETA Guard PDP policy engine`              |
 | OPA simulation                                   | `ZETA Guard PDP policy engine (simulation)` |
-| Resource server (testfachdienst, test component) | `resource server` or `rs.*`                 |
+| Resource server (testfachdienst, test component) | `rs.testfachdienst`                         |
 
 ## What the telemetry-gateway does
 

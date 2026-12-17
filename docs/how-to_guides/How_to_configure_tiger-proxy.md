@@ -36,10 +36,15 @@ zeta-guard:
   telemetry-gateway:
     config:
       exporters:
-        otlp_http/test-monitoring-service:
-          endpoint: http://tiger-proxy:4138
-        otlp_http/ti_siem:
-          endpoint: http://tiger-proxy:4138
+        otlp_http/tms_dienst_hersteller:
+          endpoint: http://test-monitoring-collector-local:4328
+          proxy_url: http://tiger-proxy
+        otlp_http/tms_ti_sim:
+          endpoint: http://test-monitoring-collector-local:4338
+          proxy_url: http://tiger-proxy
+        otlp_http/tms_ti_siem:
+          endpoint: http://test-monitoring-collector-local:4348
+          proxy_url: http://tiger-proxy
 
 testfachdienst:
   notificationServiceRsBaseUrl: "http://tiger-proxy/notification-service-rs"
@@ -69,11 +74,10 @@ the PEP PoPP issuer is exposed through Tiger Proxy, otherwise federation metadat
 or fail through the proxy path. Ensure `popp-mocks.enabled: true` (or adjust these targets and `poppIssuer`
 to your own PoPP metadata/JWKS endpoints).
 
-The telemetry exporter settings above require a `/telemetry/gateway` route in
-`tiger-proxy.proxyConfig.proxyRoutes` pointing to your collector. This route is
-not included in the default route list. Add it before pointing exporters to
-`http://tiger-proxy:4138`; the dedicated OTLP HTTP entrypoint forwards requests
-to `/telemetry/gateway`.
+The example shows the local telemetry exporters. Keep each stage's exporter names and
+collector endpoints when setting `proxy_url`. Tiger acts as an HTTP forward proxy
+and sends each request to the receiver port in its endpoint. The k3s load-test
+profile sends unredacted telemetry directly to LGTM.
 
 Helm replaces `proxyRoutes` lists rather than merging their entries. When
 overriding the list, retain all standard routes needed by your environment,
@@ -226,7 +230,9 @@ If a redirect is routed directly to a backend service, the backend must expose t
 
 ## Deactivate routing via tiger proxy
 
-Set the following values in the `values.yaml` file for the respective environment to deactivate routing via Tiger proxy:
+To disable Tiger, clear `proxy_url` on every exporter that uses it. The local
+override below keeps the collector endpoints from the stage values. For achelos-2,
+dev-novau and sandbox, use `otlp_http/tms_gematik` in place of `otlp_http/tms_ti_sim`.
 
 ```yaml
 tags:
@@ -249,10 +255,12 @@ zeta-guard:
   telemetry-gateway:
     config:
       exporters:
-        otlp_http/test-monitoring-service:
-          endpoint: http://test-monitoring-collector-local:4328
-        otlp_http/ti_siem:
-          endpoint: http://test-monitoring-collector-local:4338
+        otlp_http/tms_dienst_hersteller:
+          proxy_url: ""
+        otlp_http/tms_ti_sim:
+          proxy_url: ""
+        otlp_http/tms_ti_siem:
+          proxy_url: ""
 
 testfachdienst:
   notificationServiceRsBaseUrl: "http://notification-service-rs:8080"
@@ -269,8 +277,9 @@ After setting these values the Tiger proxy chart will be ignored when running `m
 If OCSP requests should continue to use the mock directly, keep DNS
 redirection enabled and configure the mock Service IP as shown above instead.
 
-If the Tiger proxy chart stays enabled but telemetry should bypass it, remove the `/telemetry/gateway` route
-from `tiger-proxy.proxyConfig.proxyRoutes` and point the exporter directly to the real collector.
+To bypass Tiger for telemetry alone, apply just the exporter overrides above.
+If an exporter uses the dedicated reverse-proxy endpoint `http://tiger-proxy:4138`,
+also change its `endpoint` to the collector's OTLP HTTP address.
 
 ## Deployment configuration
 

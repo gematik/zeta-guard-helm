@@ -5,7 +5,8 @@ Steps:
 1. `helm template` twice: with the chart's default values, and additionally with an
    "everything enabled" values file (--all-values) that switches on every optional component.
 2. Collect every image from the rendered manifests: containers and init containers of all pod
-   specs, plus `spec.imageName` of CloudNativePG clusters. Remember the workloads (Kind/name).
+   specs, plus `spec.imageName` of CloudNativePG clusters. Remember the workloads (Kind/name)
+   and which images are used outside `helm test` hooks.
 3. Merge both renders: an image only present in the second one is optional. The result is the
    union, because enabling an option can also *replace* a component (keycloak-db upstream chart).
 4. Optionally (--resolve-digests) look up every image's digest via `skopeo` in the registry the
@@ -17,6 +18,7 @@ Steps:
    purl (pkg:oci), hashes and the properties zeta:image / zeta:kind oci-image / zeta:optional /
    zeta:k8s-workload (one per workload), one `application` component per Chart.yaml dependency
    (zeta:kind helm-chart), and `dependencies` chart -> all of them.
+   An image used only by `helm test` hooks gets scope "excluded" and zeta:helm-hook test.
    Images sharing a name but differing in content (e.g. notification-service -rs/-fdv) are named
    after the workload using them; bom-refs are short (img:<name>:<tag>) unless that collides.
    With --subchart-sbom NAME=FILE (the SBOM of a sub-chart generated before) the images listed
@@ -49,6 +51,8 @@ IMAGE_REF = re.compile(r"^(?P<repo>.+?)(?::(?P<tag>[^/:@]+))?(?:@(?P<digest>sha2
 
 KIND = "zeta:kind"  # oci-image or helm-chart; `type` alone is too coarse for charts (application)
 WORKLOAD = "zeta:k8s-workload"
+HELM_HOOK = "zeta:helm-hook"
+TEST_HOOKS = {"test", "test-success", "test-failure"}  # the last two are the Helm 2 names
 # where the zeta:* properties and the document structure are described
 DOCS_URL = "https://github.com/gematik/zeta/blob/main/docs/user-manual/Referenzen/SBOM.md"
 
@@ -98,12 +102,21 @@ def node_images(node):
         yield node["spec"]["imageName"]
 
 
-def collect_images(json_docs):
-    """{image: {"Kind/name", ...}} from rendered manifests, one JSON document per line."""
+def is_test_hook(doc):
+    """True for a manifest that only `helm test` creates (helm.sh/hook: test or a legacy name, no other hook)."""
+    hooks = (doc.get("metadata", {}).get("annotations") or {}).get("helm.sh/hook", "")
+    return {h.strip() for h in hooks.split(",")} <= TEST_HOOKS
+
+
+def collect_images(json_docs, runtime_only=False):
+    """{image: {"Kind/name", ...}} from rendered manifests, one JSON document per line.
+    runtime_only skips `helm test` hooks."""
     images = {}
     for line in json_docs.splitlines():
         doc = json.loads(line) if line.strip() else None
         if not isinstance(doc, dict):  # blank line, or "null" for an empty YAML document
+            continue
+        if runtime_only and is_test_hook(doc):
             continue
         workload = f"{doc.get('kind', '?')}/{doc.get('metadata', {}).get('name', '?')}"
         for node in dict_nodes(doc):
@@ -114,10 +127,12 @@ def collect_images(json_docs):
 
 def rendered_images(chart, helm_args):
     """Render the chart and collect its images; yq turns the YAML stream into one JSON doc per line.
+    Returns (all images with their workloads, images used outside `helm test` hooks).
     The release name is "sbom", so sub-charts that prefix resource names with it appear as e.g.
     "DaemonSet/sbom-nginx-ingress-controller"."""
     manifests = run("helm", "template", "sbom", chart, *helm_args)
-    return collect_images(yq_json("-I=0", "select(. != null)", stdin=manifests))
+    docs = yq_json("-I=0", "select(. != null)", stdin=manifests)
+    return collect_images(docs), set(collect_images(docs, runtime_only=True))
 
 
 def merge_renders(minimal, everything):
@@ -129,6 +144,11 @@ def merge_renders(minimal, everything):
         workloads = minimal.get(image, set()) | everything.get(image, set())
         merged[image] = (image not in minimal, workloads)
     return merged
+
+
+def helm_test_only(images, *runtime):
+    """Images that no render uses outside a `helm test` hook."""
+    return set(images) - set().union(*runtime)
 
 
 def lookup_ref(image):
@@ -188,10 +208,11 @@ def digest_of(image, resolve, fallback=None):
     return pinned, False, ""
 
 
-def image_component(image, optional, digest, workloads=()):
+def image_component(image, optional, digest, workloads=(), helm_test=False):
     """CycloneDX `container` component: purl pkg:oci/<name>[@digest]?repository_url=…[&tag=…],
     hashes only when the digest is known, one zeta:k8s-workload property per workload.
-    zeta:image (the reference as rendered) is always the first property; other code relies on it."""
+    zeta:image (the reference as rendered) is always the first property; other code relies on it.
+    helm_test (used only by `helm test` hooks): scope "excluded" and zeta:helm-hook test."""
     repo, name, tag, _ = parse_image(image)
     purl = f"pkg:oci/{name}" + (f"@{digest}" if digest else "") + f"?repository_url={repo}" + (f"&tag={tag}" if tag else "")
     component = {
@@ -199,8 +220,11 @@ def image_component(image, optional, digest, workloads=()):
         "properties": [{"name": "zeta:image", "value": image},
                        {"name": KIND, "value": "oci-image"},
                        {"name": "zeta:optional", "value": str(optional).lower()}]
+                      + ([{"name": HELM_HOOK, "value": "test"}] if helm_test else [])
                       + [{"name": WORKLOAD, "value": w} for w in sorted(workloads)],
     }
+    if helm_test:
+        component["scope"] = "excluded"
     if digest:
         component["hashes"] = [{"alg": "SHA-256", "content": digest.split(":", 1)[1]}]
     return component
@@ -380,16 +404,18 @@ def main():
 
     # steps 1-3: render twice, collect, merge
     helm_args = [x for f in a.values for x in ("-f", f)] + [x for s in a.set for x in ("--set", s)]
-    minimal = rendered_images(a.chart, helm_args)
-    everything = rendered_images(a.chart, helm_args + (["-f", a.all_values] if a.all_values else []))
+    minimal, minimal_runtime = rendered_images(a.chart, helm_args)
+    everything, everything_runtime = rendered_images(a.chart, helm_args + (["-f", a.all_values] if a.all_values else []))
     images = merge_renders(minimal, everything)
+    test_only = helm_test_only(images, minimal_runtime, everything_runtime)
     if not images:
         sys.exit("render produced no images")
 
     # steps 4-5: digests, components, document
     fallback = json.loads(yq_json(".", a.digest_fallback)) if a.digest_fallback else {}
     digests = {img: digest_of(img, a.resolve_digests, fallback) for img in sorted(images)}
-    components = [image_component(img, images[img][0], digests[img][0], images[img][1]) for img in sorted(images)]
+    components = [image_component(img, images[img][0], digests[img][0], images[img][1], img in test_only)
+                  for img in sorted(images)]
     components = unique_bom_refs(disambiguate_names(components))
     components += [subchart_component(d, subchart_description(a.chart, d)) for d in chart_meta.get("dependencies", [])]
     components = dedupe_charts(components)

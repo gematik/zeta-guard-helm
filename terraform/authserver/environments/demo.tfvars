@@ -105,6 +105,12 @@ audience_scope_name = "zero:audience"
 # notification_history_enabled         = false                  # Must match notificationService.historyEnabled. When true,
 #                                                               # the notification.history.read scope is created (A_29974).
 
+# ── E-mail binding ───────────────────────────────────────────────────────────
+# Must match pepproxy.emailBindingResourceSuffix in the Helm chart values; not wired together.
+
+# email_binding_resource_suffix = "/email-binding" # Appended to the Guard's public base URL to form the aud
+#                                                  # of the reduced e-mail-binding token.
+
 # ── HSM-backed token signing ─────────────────────────────────────────────────
 
 # hsm_token_signing_enabled              = false  # Register an HSM-backed ES256 KeyProvider in the zeta-guard realm

@@ -44,14 +44,13 @@ nginxSidecar:
   #     cpu: "50m"
   #     memory: "64Mi"
 
-resources: {}
-# resources:
-#   limits:
-#     cpu: "900m"
-#     memory: "1Gi"
-#   requests:
-#     cpu: "500m"
-#     memory: "512Mi"
+# Keep a memory limit: without one the JVM sizes its heap from the memory of the node.
+resources:
+  requests:
+    cpu: 250m
+    memory: 4Gi
+  limits:
+    memory: 8Gi
 
 serviceAccount:
   create: true

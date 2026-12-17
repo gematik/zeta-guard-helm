@@ -47,7 +47,11 @@ resource "keycloak_realm" "zeta_realm" {
         for_each = var.smtp_auth_username != "" ? [1] : []
         content {
           username = var.smtp_auth_username
-          password = var.smtp_auth_password
+          # Write-only (Terraform >= 1.11, keycloak provider >= 5.11): the value
+          # reaches Keycloak but is not persisted in the state. Bump
+          # smtp_auth_password_version to push a change.
+          password_wo         = var.smtp_auth_password
+          password_wo_version = var.smtp_auth_password_version
         }
       }
     }

@@ -14,6 +14,15 @@ metadata:
   labels:
     {{- include "ingress.labels" . | nindent 4 }}
   annotations:
+    {{- /* A duplicate mapping key is accepted silently — helm template and helm lint --strict
+         take the last one — so an operator annotation of the same
+         name as one of the chart's own would drop a value without a word. Rejected here
+         instead, which also keeps the order in this template from mattering. */}}
+    {{- range list "nginx.org/mergeable-ingress-type" "nginx.org/lb-method" "nginx.org/ssl-services" "nginx.org/location-snippets" }}
+    {{- if hasKey ($.Values.ingressAuthAnnotations | default dict) . }}
+    {{- fail (printf "ingressAuthAnnotations: %q is set by the chart and cannot be overridden" .) }}
+    {{- end }}
+    {{- end }}
     {{- if .Values.nginxIngressEnabled }}
     nginx.org/mergeable-ingress-type: "minion"
     {{- if .Values.nginxIngressLbMethod }}
@@ -42,6 +51,20 @@ metadata:
       location ~ ^/auth/realms/[^/]+/zeta-guard-revocation {
           return 404;
       }
+      # The authserver's client management and e-mail endpoints take the caller from the
+      # PEP-set zeta-client-data header, so they must only be reached through the PEP. For
+      # the zeta-guard realm the Ingress routes them to the PEP (ingress-pep.yaml); these
+      # rules catch every other spelling that would land here: any other realm (Keycloak
+      # serves realm resources in every realm, and a case-insensitive database collation
+      # may resolve e.g. MASTER) and the zeta-guard paths themselves, should the routing
+      # ever change. The lookahead is case-sensitive on purpose: only the exact realm name
+      # keeps the zeta resource (userinfo/email for resource servers).
+      location ~ ^/auth/realms/(?!zeta-guard/)[^/]+/zeta(/|$) {
+          return 404;
+      }
+      location ~* ^/auth/realms/[^/]+/zeta/(clients|identity)(/|$) {
+          return 404;
+      }
       {{- if .Values.authserver.adminHostname }}
       # Admin REST API, console and the master realm are reachable on
       # authserver.adminHostname instead. The master realm carries the admin token
@@ -52,6 +75,9 @@ metadata:
           return 404;
       }
       {{- end }}
+    {{- end }}
+    {{- with .Values.ingressAuthAnnotations }}
+    {{- toYaml . | nindent 4 }}
     {{- end }}
 spec:
   ingressClassName: {{ .Values.ingressClassName }}

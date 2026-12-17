@@ -121,12 +121,14 @@ gsiServer:
     seccompProfile:
       type: RuntimeDefault
 
-  containerSecurityContext: {}
-  #  allowPrivilegeEscalation: false
-  #  readOnlyRootFilesystem: true
-  #  runAsNonRoot: true
-  #  capabilities:
-  #    drop: [ "ALL" ]
+  # Fits the "restricted" Pod Security Standard. OpenShift: set runAsUser to null, the SCC assigns the UID.
+  containerSecurityContext:
+    allowPrivilegeEscalation: false
+    readOnlyRootFilesystem: true
+    runAsNonRoot: true
+    runAsUser: 1000
+    capabilities:
+      drop: [ "ALL" ]
 
 # gsi-fedmaster: the federation registry. Publishes its entity statement and
 # serves federation_fetch_endpoint so member IDPs/RPs (incl. bundled
@@ -196,9 +198,10 @@ fedmaster:
     seccompProfile:
       type: RuntimeDefault
 
-  containerSecurityContext: {}
-  #  allowPrivilegeEscalation: false
-  #  readOnlyRootFilesystem: true
-  #  runAsNonRoot: true
-  #  capabilities:
-  #    drop: [ "ALL" ]
+  containerSecurityContext:
+    allowPrivilegeEscalation: false
+    readOnlyRootFilesystem: true
+    runAsNonRoot: true
+    runAsUser: 1000
+    capabilities:
+      drop: [ "ALL" ]
