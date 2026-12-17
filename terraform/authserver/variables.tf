@@ -271,10 +271,28 @@ variable "smtp_auth_username" {
   default     = ""
 }
 
+# Written through the provider's write-only argument password_wo, so it is not
+# persisted in the state (see realm.tf). ephemeral keeps it out of saved plans
+# too. Set it through TF_VAR_smtp_auth_password; every invocation needs it again.
 variable "smtp_auth_password" {
-  description = "(optional) The SMTP server password."
+  description = "(optional) The SMTP server password. Required when smtp_auth_username is set."
   type        = string
   default     = ""
+  sensitive   = true
+  ephemeral   = true
+
+  validation {
+    condition     = var.smtp_auth_username == "" || var.smtp_auth_password != ""
+    error_message = "smtp_auth_password must be set when smtp_auth_username is set. Export TF_VAR_smtp_auth_password."
+  }
+}
+
+# A write-only argument is invisible to Terraform after the apply, so a changed
+# password alone produces no diff. Bump this to push a rotated password.
+variable "smtp_auth_password_version" {
+  description = "Increment whenever smtp_auth_password changes, so the new value is pushed to Keycloak"
+  type        = number
+  default     = 1
 }
 
 # Keep in sync with notificationService.wellKnownResourceSuffix in the Helm chart (not
@@ -287,6 +305,20 @@ variable "notification_service_resource_suffix" {
   validation {
     condition     = can(regex("^/", var.notification_service_resource_suffix))
     error_message = "notification_service_resource_suffix must start with '/'."
+  }
+}
+
+# Keep in sync with pepproxy.emailBindingResourceSuffix in the Helm chart (not wired together).
+# Forms the aud of the reduced e-mail-binding token; a mismatch makes the PEP reject
+# the token on the bind-email endpoints.
+variable "email_binding_resource_suffix" {
+  description = "Path suffix appended to the Guard's public base URL to form the audience of the reduced e-mail-binding token. Must match pepproxy.emailBindingResourceSuffix in the Helm chart values."
+  type        = string
+  default     = "/email-binding"
+
+  validation {
+    condition     = can(regex("^/[^/]", var.email_binding_resource_suffix))
+    error_message = "email_binding_resource_suffix must start with '/' followed by a non-empty path."
   }
 }
 

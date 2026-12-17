@@ -18,6 +18,9 @@ The following components pick up the proxy configuration automatically:
 | `opa` / `opa-simulation`                  | OPA bundle registry (OCI)                    |
 | `provisioning-processor` (init container) | OCI provisioning image registry              |
 | `opa-token-renewer` (CronJob)             | GCP STS / IAM APIs                           |
+| `ti-sim-token-renewer` (CronJob)          | GCP STS / IAM APIs                           |
+| `ti-siem-token-renewer` (CronJob)         | GCP STS / IAM APIs                           |
+| `token-renewer-initial` (Job)             | GCP STS / IAM APIs                           |
 
 These components intentionally do **not** receive proxy configuration:
 

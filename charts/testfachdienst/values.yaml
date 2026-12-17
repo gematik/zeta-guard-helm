@@ -49,7 +49,7 @@ env: []
 
 opentelemetry:
   enabled: false
-  serviceName: resource server
+  serviceName: rs.testfachdienst
   endpoint: http://telemetry-gateway-local:4318
   protocol: http/protobuf
   metricExportInterval: 10s

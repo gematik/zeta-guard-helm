@@ -148,14 +148,16 @@ resource "keycloak_openid_client_scope" "zeta_email_verify" {
 }
 
 # The reduced binding token carries zeta:email-verify in both of its states (collect_email and
-# verify_otp). With the Guard audience and the claim mapper on this scope the token passes the PEP
-# like a regular access token, so the bind-email endpoints can be served behind the PEP as well.
-# Same pattern as zeta:client-management below.
+# verify_otp). The claim mapper on this scope gives it everything the PEP checks, so the bind-email
+# endpoints can be served behind the PEP. Its audience is NOT the Guard audience: the token is
+# issued without an OPA decision and before the e-mail binding, so a Fachdienst location (which
+# requires the Guard audience) must reject it. Only the bind-email locations require this audience
+# (pep_require_aud, pepproxy.emailBindingResourceSuffix), like the Notification Service.
 resource "keycloak_openid_audience_protocol_mapper" "zeta_email_verify_audience_mapper" {
   realm_id                 = keycloak_realm.zeta_realm.id
   client_scope_id          = keycloak_openid_client_scope.zeta_email_verify.id
-  name                     = "audience-mapper"
-  included_custom_audience = local.guard_public_url
+  name                     = "email-binding-audience-mapper"
+  included_custom_audience = "${local.guard_public_url}${var.email_binding_resource_suffix}"
 }
 
 resource "keycloak_generic_protocol_mapper" "zeta_guard_mapper_email_verify" {

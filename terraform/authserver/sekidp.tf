@@ -89,21 +89,8 @@ resource "terraform_data" "entity_statement_enc_key" {
   depends_on = [keycloak_realm.zeta_realm]
 }
 
-# ── Disable VERIFY_PROFILE required action ───────────────────────────────────
-# Lets the headless mobile login complete without the profile-review page.
-# CAVEAT: realm-wide — disables profile verification for ALL zeta-guard logins.
-# CAVEAT: it's a built-in action; if apply errors "already exists", import first:
-#   terraform import 'keycloak_required_action.verify_profile_disabled[0]' zeta-guard/VERIFY_PROFILE
-
-resource "keycloak_required_action" "verify_profile_disabled" {
-  count          = var.enable_sekidp ? 1 : 0
-  realm_id       = keycloak_realm.zeta_realm.id
-  alias          = "VERIFY_PROFILE"
-  name           = "Verify Profile"
-  enabled        = false
-  default_action = false
-  priority       = 90
-}
+# VERIFY_PROFILE (profile-review page) is disabled with all other required
+# actions in required-actions.tf, so the headless mobile login completes.
 
 # ── Headless first-broker-login flow (idp-create-user-if-unique only) ───────
 # Only "Create User If Unique", no review-profile step — otherwise the

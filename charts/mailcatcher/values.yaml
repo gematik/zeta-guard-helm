@@ -69,9 +69,11 @@ podSecurityContext:
   seccompProfile:
     type: RuntimeDefault
 
-containerSecurityContext: {}
-#  allowPrivilegeEscalation: false
-#  readOnlyRootFilesystem: true
-#  runAsNonRoot: true
-#  capabilities:
-#    drop: [ "ALL" ]
+# Fits the "restricted" Pod Security Standard. OpenShift: set runAsUser to null, the SCC assigns the UID.
+containerSecurityContext:
+  allowPrivilegeEscalation: false
+  readOnlyRootFilesystem: true
+  runAsNonRoot: true
+  runAsUser: 1000
+  capabilities:
+    drop: [ "ALL" ]

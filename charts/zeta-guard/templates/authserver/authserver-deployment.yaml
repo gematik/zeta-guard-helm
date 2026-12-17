@@ -229,7 +229,12 @@ spec:
             {{- else }}
             - --hostname={{ .Values.authserver.hostname }}
             {{- end }}
+            {{- if .Values.authserver.accessLog.enabled }}
             - --http-access-log-enabled=true
+            {{- with .Values.authserver.accessLog.pattern }}
+            - {{ printf "--http-access-log-pattern=%s" . | quote }}
+            {{- end }}
+            {{- end }}
           livenessProbe:
             httpGet:
               {{- /* Deliberately DB-independent. Pointing liveness at /health/ready would let a
@@ -335,6 +340,9 @@ spec:
               value: {{ .Values.authserver.truststoreReload.enabled | quote }}
             - name: TRUSTSTORE_RELOAD_INTERVAL
               value: {{ .Values.authserver.truststoreReload.interval | quote }}
+            # Connect timeout of Keycloak's default HTTP client, so an unresponsive host cannot hold a request without bound.
+            - name: KC_SPI_CONNECTIONS_HTTP_CLIENT__DEFAULT__ESTABLISH_CONNECTION_TIMEOUT_MILLIS
+              value: {{ .Values.authserver.httpClient.establishConnectionTimeoutMillis | quote }}
             {{- if .Values.devMode }}
             # Enable remote debugging in devMode
             - name: KC_DEBUG
@@ -436,6 +444,13 @@ spec:
                   key: {{ $rsMtls.truststorePassword.secretKey }}
             {{- end }}
             {{- end }}
+            # The PEP's secret (authserver/pep-shared-secret.yaml): the endpoints behind the PEP believe
+            # zeta-client-data only from a request that presents it.
+            - name: KC_SPI_REALM_RESTAPI_EXTENSION__ZETA__PEP_SHARED_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.authserver.pepSharedSecretRef | default "pep-authserver-shared-secret" | quote }}
+                  key: secret
             # https://www.keycloak.org/docs/latest/upgrading/#maximum-length-of-the-parameters-in-the-oidc-token-endpoint
             - name: KC_SPI_LOGIN_PROTOCOL_OPENID_CONNECT_REQ_PARAMS_DEFAULT_MAX_SIZE
               value: "10000"

@@ -19,7 +19,12 @@ worker_rlimit_nofile {{ $.Values.pepproxy.workerRlimitNofile }};
 load_module modules/ngx_otel_module.so;
 {{- end }}
 
-error_log /dev/stdout;
+{{- /* A_28960 / A_25744: nginx error lines carry `client: <ip>`, `request:` and `referrer:` and the
+     format cannot be changed. stdout is read by the operator (kubectl logs) and not redacted, so it
+     only gets critical errors. The syslog line below keeps the default level; the gateway masks
+     request, upstream and referrer there (transform/redact_nginx_request_target) and the client
+     address on the way to the Diensthersteller (transform/dienst_hersteller). */}}
+error_log /dev/stdout crit;
 {{- if $.Values.telemetryGatewayEnabled }}
 error_log syslog:server={{ include "telemetryGateway.hostname" $ }}:54526;
 {{- end }}
@@ -47,21 +52,24 @@ events {
 http {
     include http_common.conf;
 
-    {{- /* `main` (from the image's http_common.conf) extended with the OTel
-         trace context; $otel_* only exist when ngx_otel_module is loaded */}}
-    {{- $accessLogFormat := "main" }}
+    {{- /* A_28960 / A_25744: the access log reaches the operator (kubectl logs, logs/dienst_hersteller),
+         so it carries no client identifiers: no X-Forwarded-For, User-Agent or Referer, and no
+         request target (paths and queries can hold identifiers such as push keys). $remote_addr is
+         the address of the ingress. The format is our own and does not depend on the image's
+         `main`; the OTel trace context ($otel_* only exist when ngx_otel_module is loaded) is
+         appended with tracing. The syslog/http_proxy parser reads `trace_id=` and `span_id=`. */}}
+    {{- $traceFields := "" }}
     {{- if $.Values.pepproxyTracingEnabled }}
-    {{- $accessLogFormat = "main_traced" }}
-    log_format main_traced '$remote_addr - $remote_user [$time_local] "$request" '
-                           '$status $body_bytes_sent ${request_time}s (${upstream_connect_time},${upstream_header_time},${upstream_response_time}) "$http_referer" '
-                           '"$http_user_agent" "$http_x_forwarded_for" trace_id=$otel_trace_id span_id=$otel_span_id';
+    {{- $traceFields = " trace_id=$otel_trace_id span_id=$otel_span_id" }}
     {{- end }}
+    log_format zeta_access '$remote_addr - $remote_user [$time_local] "$request_method - $server_protocol" '
+                           '$status $body_bytes_sent ${request_time}s (${upstream_connect_time},${upstream_header_time},${upstream_response_time}){{ $traceFields }}';
 
     {{- /* $log_access (http_common.conf) is 0 for the loopback hop of decrypted ASL requests:
-         their request line must not leave the session */}}
-    access_log /dev/stdout {{ $accessLogFormat }} if=$log_access;
+         that internal hop is not logged, only the outer request to /ASL */}}
+    access_log /dev/stdout zeta_access if=$log_access;
     {{- if $.Values.telemetryGatewayEnabled }}
-    access_log syslog:server={{ include "telemetryGateway.hostname" $ }}:54526 {{ $accessLogFormat }} if=$log_access;
+    access_log syslog:server={{ include "telemetryGateway.hostname" $ }}:54526 zeta_access if=$log_access;
     {{- end }}
 
     client_body_temp_path /tmp/client_body_temp;
@@ -119,6 +127,10 @@ http {
     {{- end }}
     {{- with $.Values.pepproxy.aslOcspTtl }}
     pep_asl_ocsp_ttl {{ . | quote }};
+    {{- end }}
+    {{- if $.Values.pepproxy.aslOcspSignerCert }}
+    ## additional certificates trusted to sign the OCSP response
+    pep_asl_ocsp_signer_cert /etc/nginx/ocsp_signer_cert.pem;
     {{- end }}
     {{- end }}
 
@@ -254,55 +266,77 @@ http {
         # tiger-proxy (instead of the /auth minion) and closed, regardless of oidcFlowEnabled:
         # behind the PEP the authserver trusts zeta-client-data, so these paths must never be
         # reachable with a client-supplied header. 404 like a path that does not exist;
-        # `return` runs before the PEP check.
+        # `return` runs before the PEP check. The authserver locations that forward client data
+        # (below) include pep-auth.conf: the PEP's secret in zeta-pep-auth, without which the
+        # authserver does not believe zeta-client-data (authserver/pep-shared-secret.yaml). Only
+        # there — never on a location that proxies elsewhere.
         location ~ ^/auth/realms/zeta-guard/zeta/(clients|identity/email)(/|$) {
             return 404;
         }
+        # The same holds for the zeta resource of every other realm and spelling — Keycloak serves
+        # realm resources in every realm — and for the admin hostname, which routes the zeta
+        # resource here (zeta-guard.ingress-admin-zeta-paths) as nothing else on it passes the PEP.
+        # Only the gated bind-email locations below stay open: they are ^~ prefix locations, so
+        # this regex is not consulted for them, and only for the exact realm name.
+        location ~* ^/auth/realms/[^/]+/zeta(/|$) {
+            return 404;
+        }
+        {{- $emailBindingAudience := printf "%s%s" $.Values.pepproxy.wellKnownBase $.Values.pepproxy.emailBindingResourceSuffix }}
         # E-mail binding of the registration (bind-email, /resend, /verify) on its public authserver
         # path, routed here by the Ingress / tiger-proxy on every stage (not tied to oidcFlowEnabled:
         # the authserver trusts zeta-client-data there). The reduced binding token carries
-        # zeta:email-verify in both of its states and, via the mappers on that scope, everything the
-        # PEP checks; the authserver takes the caller from zeta-client-data like the routes above.
+        # zeta:email-verify in both of its states and, via the claim mapper on that scope, the claims
+        # the PEP checks. Its audience is pepproxy.emailBindingResourceSuffix, not the Guard audience:
+        # the token is issued without an OPA decision and before the e-mail binding, so Fachdienst
+        # locations (Guard audience) reject it. The authserver takes the caller from
+        # zeta-client-data like the routes above.
         # Submitting an address (bind-email itself) also needs zeta:email-binding, which only the
         # token of an identity without a verified address carries. /resend and /verify are the
-        # exceptions below, so any other spelling of the path falls under the stricter rule.
-        location /auth/realms/zeta-guard/zeta/identity/bind-email {
+        # exceptions below, so any other spelling of the path falls under the stricter rule. All three
+        # are ^~ so that the zeta-resource 404 above does not take them over.
+        location ^~ /auth/realms/zeta-guard/zeta/identity/bind-email {
             proxy_pass http://authserver-upstream/auth/realms/zeta-guard/zeta/identity/bind-email;
 
             include proxy_headers.conf;
             proxy_set_header Host "authserver:80";
+            include pep-auth.conf;
             proxy_http_version 1.1;
             proxy_set_header Connection "";
 
             pep on;
+            pep_require_aud {{ $emailBindingAudience }};
             pep_require_popp off;
             pep_require_scope "zeta:email-binding zeta:email-verify";
             pep_forward_client_data on;
         }
 
-        location /auth/realms/zeta-guard/zeta/identity/bind-email/resend {
+        location ^~ /auth/realms/zeta-guard/zeta/identity/bind-email/resend {
             proxy_pass http://authserver-upstream/auth/realms/zeta-guard/zeta/identity/bind-email/resend;
 
             include proxy_headers.conf;
             proxy_set_header Host "authserver:80";
+            include pep-auth.conf;
             proxy_http_version 1.1;
             proxy_set_header Connection "";
 
             pep on;
+            pep_require_aud {{ $emailBindingAudience }};
             pep_require_popp off;
             pep_require_scope "zeta:email-verify";
             pep_forward_client_data on;
         }
 
-        location /auth/realms/zeta-guard/zeta/identity/bind-email/verify {
+        location ^~ /auth/realms/zeta-guard/zeta/identity/bind-email/verify {
             proxy_pass http://authserver-upstream/auth/realms/zeta-guard/zeta/identity/bind-email/verify;
 
             include proxy_headers.conf;
             proxy_set_header Host "authserver:80";
+            include pep-auth.conf;
             proxy_http_version 1.1;
             proxy_set_header Connection "";
 
             pep on;
+            pep_require_aud {{ $emailBindingAudience }};
             pep_require_popp off;
             pep_require_scope "zeta:email-verify";
             pep_forward_client_data on;
@@ -318,6 +352,7 @@ http {
 
             include proxy_headers.conf;
             proxy_set_header Host "authserver:80";
+            include pep-auth.conf;
             proxy_http_version 1.1;
             proxy_set_header Connection "";
 
@@ -332,6 +367,7 @@ http {
 
             include proxy_headers.conf;
             proxy_set_header Host "authserver:80";
+            include pep-auth.conf;
             proxy_http_version 1.1;
             proxy_set_header Connection "";
 
@@ -347,6 +383,7 @@ http {
 
             include proxy_headers.conf;
             proxy_set_header Host "authserver:80";
+            include pep-auth.conf;
             proxy_http_version 1.1;
             proxy_set_header Connection "";
 
@@ -361,6 +398,7 @@ http {
 
             include proxy_headers.conf;
             proxy_set_header Host "authserver:80";
+            include pep-auth.conf;
             proxy_http_version 1.1;
             proxy_set_header Connection "";
 

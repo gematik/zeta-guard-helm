@@ -1,7 +1,9 @@
 {{- /* vim: set ft=helm: */ -}}
 {{- /* Separate TLS-terminating ingress for the Keycloak admin hostname.
-     /auth on this hostname routes directly to authserver (no PEP, no admin block),
-     so everything the public hostname denies lives here: the admin REST API for
+     /auth on this hostname routes directly to authserver (no PEP, no admin block) —
+     except the zeta resource, which is routed to the PEP to be closed there
+     (zeta-guard.ingress-admin-zeta-paths) — so everything the public hostname denies
+     lives here: the admin REST API for
      Terraform and CI/CD runners, the Admin Console, and the master realm that
      issues their access token. With F5 NIC this resource carries only TLS and the
      global annotations — the path routing comes from the zeta-guard-admin-auth
@@ -47,6 +49,7 @@ spec:
       {{- if not .Values.nginxIngressEnabled }}
       http:
         paths:
+          {{- include "zeta-guard.ingress-admin-zeta-paths" . | trim | nindent 10 }}
           - path: /auth
             pathType: Prefix
             backend:

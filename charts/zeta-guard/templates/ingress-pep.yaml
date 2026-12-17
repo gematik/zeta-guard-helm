@@ -76,6 +76,18 @@ spec:
                 name: pep-proxy-svc
                 port:
                   number: 80
+          {{- else }}
+          {{- /* Without the master block above, the master realm stays public — but not its zeta
+               resource: Keycloak serves realm resources in every realm, so the client management
+               answers there too, on a forged zeta-client-data header. Routed to the PEP, which
+               answers 404 for the zeta resource of any realm but zeta-guard. */}}
+          - path: /auth/realms/master/zeta
+            pathType: Prefix
+            backend:
+              service:
+                name: pep-proxy-svc
+                port:
+                  number: 80
           {{- end }}
           {{- /* Client management is served on /zeta/* by the PEP; its authserver paths must not be
                reachable via the /auth minion (zeta-client-data could be forged there). Routed to

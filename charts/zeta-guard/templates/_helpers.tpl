@@ -571,3 +571,25 @@ app.kubernetes.io/name: telemetry-gateway
 app.kubernetes.io/instance: {{ .Release.Name }}
 app.kubernetes.io/part-of: zeta-guard
 {{- end }}
+
+{{/*
+  Ingress paths that send the zeta resource of the realms this chart runs (zeta-guard,
+  master) on the admin hostname to the PEP instead of the authserver. Its client
+  management and e-mail endpoints take the caller from the PEP-set zeta-client-data
+  header, and nothing else on that hostname passes the PEP; the PEP answers 404 for the
+  resource outside its gated e-mail binding paths (_pep-nginx-conf.tpl). Plain Ingress
+  path routing, so the block holds for any controller; with F5 NIC the minion's
+  location-snippets close the resource for every realm and spelling as well
+  (ingress-admin.yaml). Used by ingress-admin.yaml and ingress-admin-master.yaml.
+*/}}
+{{- define "zeta-guard.ingress-admin-zeta-paths" -}}
+{{- range list "/auth/realms/zeta-guard/zeta" "/auth/realms/master/zeta" }}
+- path: {{ . }}
+  pathType: Prefix
+  backend:
+    service:
+      name: pep-proxy-svc
+      port:
+        number: 80
+{{- end }}
+{{- end }}
