@@ -320,7 +320,7 @@ zeta-guard:
   authServerMetricsEnabled: true
   authServerTracingEnabled: true
   cloudnativePg:
-    imageName: ghcr.io/cloudnative-pg/postgresql:17.11-standard-trixie
+    imageName: ghcr.io/cloudnative-pg/postgresql:17.12-standard-trixie
     resources:
       requests:
         cpu: "1"
@@ -334,7 +334,7 @@ zeta-guard:
     db:
       cloudnativePg:
         # Same image as keycloak-db above; the subchart default points at the gematik mirror
-        imageName: ghcr.io/cloudnative-pg/postgresql:17.11-standard-trixie
+        imageName: ghcr.io/cloudnative-pg/postgresql:17.12-standard-trixie
         enablePDB: false
   gematikConnectionEnabled: false
   # Name of the Kubernetes Secret containing the gematik certificate chain for
@@ -391,6 +391,7 @@ zeta-guard:
             include proxy_headers.conf;
             proxy_pass {{ $fd }}/achelos_testfachdienst/ws/;
             proxy_http_version 1.1;
+            if ($http_upgrade !~* "^(websocket)?$") { return 400; }
             proxy_set_header Upgrade $http_upgrade;
             proxy_set_header Connection $connection_upgrade;
             proxy_set_header Sec-WebSocket-Protocol $http_sec_websocket_protocol;
@@ -399,6 +400,7 @@ zeta-guard:
             include proxy_headers.conf;
             proxy_pass {{ $fd }}/achelos_testfachdienst/ws;
             proxy_http_version 1.1;
+            if ($http_upgrade !~* "^(websocket)?$") { return 400; }
             proxy_set_header Upgrade $http_upgrade;
             proxy_set_header Connection $connection_upgrade;
             proxy_set_header Sec-WebSocket-Protocol $http_sec_websocket_protocol;
@@ -419,6 +421,7 @@ zeta-guard:
             include proxy_headers.conf;
             proxy_pass {{ $fd }}/achelos_testfachdienst/ws/;
             proxy_http_version 1.1;
+            if ($http_upgrade !~* "^(websocket)?$") { return 400; }
             proxy_set_header Upgrade $http_upgrade;
             proxy_set_header Connection $connection_upgrade;
             proxy_set_header Sec-WebSocket-Protocol $http_sec_websocket_protocol;
@@ -433,6 +436,7 @@ zeta-guard:
             include proxy_headers.conf;
             proxy_pass {{ $fd }}/achelos_testfachdienst/ws;
             proxy_http_version 1.1;
+            if ($http_upgrade !~* "^(websocket)?$") { return 400; }
             proxy_set_header Upgrade $http_upgrade;
             proxy_set_header Connection $connection_upgrade;
             proxy_set_header Sec-WebSocket-Protocol $http_sec_websocket_protocol;

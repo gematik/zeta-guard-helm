@@ -2,6 +2,61 @@
 
 # Release Notes ZETA Guard Helm Charts
 
+## Release 1.3.9
+
+### added:
+
+- `pepproxy.aslOcspSignerCert` (default `false`): trusts the certificates under the key `ocsp-signer-cert` of the
+  `asl-identity` secret as signers of the OCSP response for the ASL signer certificate. Needed with a PEP image that
+  verifies the response before stapling it, if the responder signs neither with the issuer certificate nor with a
+  certificate that issuer issued for OCSP signing; without it such a PEP staples no response.
+
+### fixed:
+
+- WebSocket locations generated from `pepproxy.nginxConf.proxyLocations` (`websocket: true`) answer a request whose
+  `Upgrade` header names another protocol than `websocket` with HTTP 400. Before, every `Upgrade` was forwarded: with an
+  upstream that accepts another protocol (for example `h2c` on Jetty or Undertow), a client with a valid token got a
+  tunnel to the upstream on which the PEP checks nothing. WebSocket locations written by hand in
+  `pepproxy.nginxConf.locations` need the same line, see `values.yaml`:
+  `if ($http_upgrade !~* "^(websocket)?$") { return 400; }`
+- The ingress clears client-supplied `Sec-WebSocket-Key1` and `Sec-WebSocket-Key2` headers. Before, one anonymous
+  request carrying both left a pooled connection to the authserver waiting for an 8-byte body, so the next client's
+  request on it failed with 400. Operators with their own ingress must clear both headers there as well.
+- Terraform disables all required actions of the `zeta-guard` realm, ZETA Guard uses none of them. Before, a client
+  could start e.g. `UPDATE_PASSWORD` via `kc_action` and give a SekIDP identity a local password.
+- The Secrets `ti-sim-token` and `ti-siem-token` are rendered without `data`, like `opa-gcp-token` (ANFTI2-1069): the
+  chart no longer writes `data.token`, the new Job `token-renewer-initial-<revision>` fills the Secrets after every
+  install and upgrade. An Argo CD `ignoreDifferences` entry for these Secrets is no longer needed.
+- `pepproxyMetricsExporterImage` defaults to the gematik registry again. Resolves ANFTI2-1122
+
+### changed
+- **BREAKING** No upgrade of an existing installation: the authserver 1.3.9 (Keycloak 26.8) cannot migrate the
+    Keycloak database of an earlier version. Install this release with an empty Keycloak database and an empty
+    notification-service database, delete the Terraform state and apply the Terraform configuration again.
+- Bumps 
+  - pep and nginx-ingress-controller to 1.3.8
+  - nginx-ingress-controller chart to 2.9.2
+  - authserver to 1.3.7
+  - keychain-generator to 2.0.13
+
+## Release 1.3.8
+
+### changed
+
+- updates PostgreSQL-Image to postgresql:17.12-standard-trixie
+- Add IngressMinionAnnotations to ingress-auth.yaml
+- Bouncy Castle Upgrade auf 1.87 - CVE-2026-103611
+- updates authserver image `1.3.6`
+- updates pepproxy image `1.3.7`
+- update nginx-ingress image `1.3.7`
+
+### fixed:
+
+- telemetry-gateway image: `tag: "v0.157.1"` is set again next to the digest
+  (commented out since 1.3.6)
+- config changes are not always applied by Terraform
+
+
 ## Release 1.3.7
 
 ### changed:
@@ -538,6 +593,47 @@
 - dead values `opa.workloadIdentityFederation.sts.{audience,tokenUrl,iamUrl,scope}` and
   `…gar.host` from schema/examples — never read by any template; the schema now rejects
   unknown `sts` keys.
+
+## Release 1.2.8
+
+### changed:
+
+- updates PostgreSQL-Image to postgresql:17.12-standard-trixie
+
+## Release 1.2.7
+
+### fixed:
+
+- bumped pep and nginx-ingress controller image to `1.2.3` to include ASL
+  hardening against HTTP request smuggling and updated nginx/nginx-ingress base
+  images (NIC 5.8.0, matching the nginx-ingress chart 2.9.0).
+- bumped authserver version to `1.2.5` to include the OpenJDK 21.0.13.1 security
+  update (CVE-2026-114938).
+- bumped keychain-generator image to `1.3.0-1`, rebuilt on the current JDK base
+  image because of CVE-2026-114938.
+
+### changed:
+
+- updates nginx-ingress chart to 2.9.0 (NIC 5.8.0)
+
+## Release 1.2.6
+
+### fixed:
+
+- bumped pep version to `1.2.2` to include important security hotfix.
+
+## Release 1.2.5
+
+### fixed:
+
+- bumped authserver version to 1.2.4 to include important security hotfix.
+
+## Release 1.2.4
+
+### fixed:
+
+- bumped pep version to include important security hotfix. (with thanks to
+  Machine Spirits UG)
 
 ## Release 1.2.3
 

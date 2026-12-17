@@ -323,9 +323,6 @@ Stages with extra features have more addresses. Import them the same way:
 - `enable_sekidp = true` —
   `keycloak_realm_keystore_ecdsa_generated.entity_statement_sig[0]`
   (the component named `ecdsa-generated`, see the table above),
-  `keycloak_required_action.verify_profile_disabled[0]`
-  (`zeta-guard/VERIFY_PROFILE`,
-  see the note at `terraform/authserver/sekidp.tf`),
   `keycloak_oidc_identity_provider.zeta_sekidp_oidc[0]` and the mobile
   authentication flows and executions
 - `use_fake_sekidp_testrealm = true` — the resources in
@@ -335,7 +332,8 @@ Stages with extra features have more addresses. Import them the same way:
 The `terraform_data.*` resources (`remove_rsa_keys`, `vau_db_enc`,
 `hsm_token_signing`, …) are local-only triggers with no Keycloak counterpart.
 Do not import them — they re-run on the next apply, which is expected and
-idempotent.
+idempotent. The same holds for `keycloak_required_action.disabled[...]`:
+apply updates the built-in required actions in place.
 
 ### Step 4 — read the plan before applying
 

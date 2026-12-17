@@ -452,7 +452,7 @@ zeta-guard:
         enabled: false
         keyId: "zeta-guard-keycloak-token-es256-v1.p256"
     image:
-      tag: 1.3.5
+      tag: 1.3.7
     imagePullPolicy: IfNotPresent
     log:
       level: "INFO,de.gematik.zeta.zetaguard:debug"
@@ -473,7 +473,7 @@ zeta-guard:
   nginx-ingress:
     controller:
       image:
-        tag: 1.3.6
+        tag: 1.3.8
       ingressClass:
         name: nginx
       service:
@@ -558,7 +558,7 @@ zeta-guard:
     # hsm-sim serves plain-text gRPC only
     hsmProxyPlainTextAccepted: true
     image:
-      tag: 1.3.6
+      tag: 1.3.8
     nginxConf:
       generateConfigMap: true
       pepIssuer: https://zeta-kind.local/auth/realms/zeta-guard

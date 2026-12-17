@@ -56,6 +56,38 @@ default:
     - `make deps`
     - `make deploy stage=<env>`
 
+## Ingress annotations
+
+Each Ingress the chart renders takes extra annotations from its own value. All
+default to `{}` except `ingressMinionAnnotations`, which carries the rate limit
+required by A_26668-02.
+
+| Value                       | Applies to                                                                 |
+|-----------------------------|----------------------------------------------------------------------------|
+| `ingressMasterAnnotations`  | masters `zeta-guard` and `zeta-guard-admin` (TLS, HSTS, server snippets)   |
+| `ingressMinionAnnotations`  | minions `zeta-guard-pep` and `zeta-guard-ws-minion`                        |
+| `ingressAuthAnnotations`    | minion `zeta-guard-auth` (`/auth` on the main hostname)                    |
+| `ingressAdminAnnotations`   | minion `zeta-guard-admin-auth` (only with `authserver.adminHostname` set)  |
+
+`/auth` has its own value rather than sharing `ingressMinionAnnotations`: the
+default rate limit there is meant for the PEP paths, not for the realm
+endpoints (token, nonce, registration, well-known).
+
+Values must be strings — `ingressAuthAnnotations.foo: 1` is rejected by
+`values.schema.json`, not silently rendered as a number that the API server
+refuses later.
+
+Four annotations are set by the chart itself on the `/auth` and admin minions
+and cannot be overridden through these values:
+`nginx.org/mergeable-ingress-type`, `nginx.org/lb-method`,
+`nginx.org/ssl-services` and `nginx.org/location-snippets`. Setting one fails
+the render with
+`ingressAuthAnnotations: "<key>" is set by the chart and cannot be overridden`.
+The check exists because a duplicate annotation key is **not** an error: Helm and
+`helm lint --strict` keep the last occurrence, so one of
+the two values would disappear without a message — including the
+`location-snippets` block that denies the admin API and the revocation endpoint.
+
 ## Verify
 
 - Master and minions exist and share host/class:

@@ -1,9 +1,9 @@
 dependencies:
 - name: nginx-ingress
   repository: oci://ghcr.io/nginx/charts
-  version: 2.9.0
+  version: 2.9.2
 - name: opentelemetry-collector
   repository: oci://ghcr.io/open-telemetry/opentelemetry-helm-charts
   version: 0.165.0
-digest: sha256:f282f9ce858054a731f153aa3812e35ad59e29f3ac1adec9188fe7de13ac75df
-generated: "2026-11-24T17:09:19.910057+01:00"
+digest: sha256:27fd89fcd4c91742ab83f9b7881b55cd648447554704dd1ad9a7685629899772
+generated: "2026-12-16T09:59:20.175515+01:00"
