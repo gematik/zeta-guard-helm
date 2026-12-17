@@ -64,7 +64,7 @@ authserver:
   # --- Image ---
   image:
     repository: keycloak-zeta
-    tag: 1.3.5
+    tag: 1.3.7
   imagePullPolicy: Always
   imagePullSecrets: [ ]
 
@@ -174,7 +174,7 @@ authserver:
     keychainGenerator:
       image:
         repository: keychain-generator
-        tag: 2.0.4-1
+        tag: 2.0.13
       imagePullPolicy: IfNotPresent
 
   # --- Additional trusted CAs ---
@@ -368,7 +368,7 @@ pepproxy:
   # --- Image ---
   image:
     repository: ngx_pep
-    tag: 1.3.6
+    tag: 1.3.8
   imagePullPolicy: Always
   imagePullSecrets: [ ]
 
@@ -412,6 +412,9 @@ pepproxy:
   # aslOcsp: "http://example.org/ocsp"
   # Change maximum validity of cached OCSP responses (default 24h per A_24624-01):
   # aslOcspTtl: 5m
+  # Trust the certificates under the key "ocsp-signer-cert" of the asl-identity secret as signers
+  # of the OCSP response, for a responder that does not sign with the issuer certificate:
+  # aslOcspSignerCert: true
   # HSM-backed ASL signer key as store URI, e.g. "store:hsm:asl-signer.p256".
   # Replaces the signer-key file from the asl-identity secret; requires hsmProxyAddr.
   asl_hsm_key: null
@@ -558,7 +561,7 @@ cloudnativeDbSchema: "public"
 # For production use instances >= 3.
 cloudnativePg:
   instances: 1
-  imageName: ghcr.io/cloudnative-pg/postgresql:17.11-standard-trixie
+  imageName: ghcr.io/cloudnative-pg/postgresql:17.12-standard-trixie
   imagePullPolicy: ""
   resources:
     requests:
@@ -638,6 +641,8 @@ ingressClassName: "nginx"
 ingressEnabled: true
 ingressMasterAnnotations: {}
 ingressMinionAnnotations: {}
+ingressAuthAnnotations: {}
+ingressAdminAnnotations: {}
 
 # Deploy the bundled nginx-ingress controller
 nginxIngressEnabled: true

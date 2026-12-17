@@ -859,7 +859,7 @@
       "type": "string",
       "description": "Container image for the nginx-prometheus-exporter sidecar. Required when pepproxyMetricsEnabled is true.",
       "examples": [
-        "nginx/nginx-prometheus-exporter:1.5.3@sha256:85666e7fde7e253f1c6d978f9a961245df4c9cdb7677e1866d9bb28e8f9ee41d"
+        "europe-west3-docker.pkg.dev/gematik-pt-zeta-prod/zeta-dcr/nginx-prometheus-exporter:1.5.3@sha256:85666e7fde7e253f1c6d978f9a961245df4c9cdb7677e1866d9bb28e8f9ee41d"
       ]
     },
     "gematik": {
@@ -1340,6 +1340,10 @@
             "5m",
             "24h"
           ]
+        },
+        "aslOcspSignerCert": {
+          "type": "boolean",
+          "description": "Mount the key ocsp-signer-cert of the asl-identity secret (PEM, one or more certificates) and trust these certificates as signers of the OCSP response for the ASL signer certificate (pep_asl_ocsp_signer_cert). Needed when the responder signs neither with the issuer certificate nor with a certificate that issuer issued for OCSP signing."
         },
         "image": {
           "$ref": "#/$defs/ZetaImage",
@@ -2774,6 +2778,20 @@
     "ingressMinionAnnotations": {
       "type": "object",
       "description": "Extra annotations added to minion (path-based) Ingress resources.",
+      "additionalProperties": {
+        "type": "string"
+      }
+    },
+    "ingressAuthAnnotations": {
+      "type": "object",
+      "description": "Extra annotations added to the /auth minion Ingress (zeta-guard-auth). The annotations the chart sets there itself (nginx.org/mergeable-ingress-type, lb-method, ssl-services, location-snippets) are rejected.",
+      "additionalProperties": {
+        "type": "string"
+      }
+    },
+    "ingressAdminAnnotations": {
+      "type": "object",
+      "description": "Extra annotations added to the admin minion Ingress (zeta-guard-admin-auth), rendered only with authserver.adminHostname set. The annotations the chart sets there itself (nginx.org/mergeable-ingress-type, lb-method, ssl-services, location-snippets) are rejected.",
       "additionalProperties": {
         "type": "string"
       }

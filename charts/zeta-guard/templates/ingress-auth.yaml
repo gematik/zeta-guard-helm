@@ -14,6 +14,15 @@ metadata:
   labels:
     {{- include "ingress.labels" . | nindent 4 }}
   annotations:
+    {{- /* A duplicate mapping key is accepted silently — helm template and helm lint --strict
+         take the last one — so an operator annotation of the same
+         name as one of the chart's own would drop a value without a word. Rejected here
+         instead, which also keeps the order in this template from mattering. */}}
+    {{- range list "nginx.org/mergeable-ingress-type" "nginx.org/lb-method" "nginx.org/ssl-services" "nginx.org/location-snippets" }}
+    {{- if hasKey ($.Values.ingressAuthAnnotations | default dict) . }}
+    {{- fail (printf "ingressAuthAnnotations: %q is set by the chart and cannot be overridden" .) }}
+    {{- end }}
+    {{- end }}
     {{- if .Values.nginxIngressEnabled }}
     nginx.org/mergeable-ingress-type: "minion"
     {{- if .Values.nginxIngressLbMethod }}
@@ -48,6 +57,9 @@ metadata:
           return 404;
       }
       {{- end }}
+    {{- end }}
+    {{- with .Values.ingressAuthAnnotations }}
+    {{- toYaml . | nindent 4 }}
     {{- end }}
 spec:
   ingressClassName: {{ .Values.ingressClassName }}

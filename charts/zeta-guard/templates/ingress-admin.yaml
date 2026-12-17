@@ -11,6 +11,15 @@ metadata:
   labels:
     {{- include "ingress.labels" . | nindent 4 }}
   annotations:
+    {{- /* A duplicate mapping key is accepted silently — helm template and helm lint --strict
+         take the last one — so an operator annotation of the same
+         name as one of the chart's own would drop a value without a word. Rejected here
+         instead, which also keeps the order in this template from mattering. */}}
+    {{- range list "nginx.org/mergeable-ingress-type" "nginx.org/lb-method" "nginx.org/ssl-services" "nginx.org/location-snippets" }}
+    {{- if hasKey ($.Values.ingressAdminAnnotations | default dict) . }}
+    {{- fail (printf "ingressAdminAnnotations: %q is set by the chart and cannot be overridden" .) }}
+    {{- end }}
+    {{- end }}
     nginx.org/mergeable-ingress-type: "minion"
     {{- if .Values.nginxIngressLbMethod }}
     {{- /* Same reason as the public /auth ingress: zeta-guard-nonce is per-node. Not
@@ -31,6 +40,9 @@ metadata:
       location ~ ^/auth/realms/[^/]+/zeta-guard-revocation {
           return 404;
       }
+    {{- with .Values.ingressAdminAnnotations }}
+    {{- toYaml . | nindent 4 }}
+    {{- end }}
 spec:
   ingressClassName: {{ .Values.ingressClassName }}
   {{- if .Values.openshiftIngress.enabled }}
