@@ -13,11 +13,10 @@ To route requests through the proxy, the routing targets of the central `Ingress
 
 The Tiger proxy itself defines routes (`tiger-proxy.proxyConfig.proxyRoutes[]`) that are responsible for forwarding incoming requests to the correct backend service.
 
-Telemetry traffic follows the same routing model, but it uses a dedicated OTLP HTTP entrypoint on `tiger-proxy:4138`.
-That entrypoint forwards requests to the Tiger route `/telemetry/gateway`, which must be present in
-`tiger-proxy.proxyConfig.proxyRoutes[]`. Whether telemetry goes through Tiger or directly to the collector is therefore
-controlled by the exporter destination (`http://tiger-proxy:4138` versus the real collector endpoint), not by
-`zeta-guard.routeViaTigerProxy`.
+OTLP HTTP exporters can use Tiger as a forward proxy. Each exporter keeps its collector address in
+`endpoint` and selects Tiger with `proxy_url: http://tiger-proxy`. Clearing `proxy_url` removes Tiger
+from that exporter's path. The dedicated reverse-proxy endpoint `http://tiger-proxy:4138` is also
+available for configurations that define a `/telemetry/gateway` route to a collector.
 
 When PoPP metadata is served through Tiger Proxy, the proxy route list must also expose the externally visible
 federation and key endpoints that the PEP stack relies on: `/.well-known/openid-federation`,

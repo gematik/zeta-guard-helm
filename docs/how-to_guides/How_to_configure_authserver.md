@@ -155,7 +155,12 @@ write-only argument is invisible to Terraform after the apply, a changed secret
 alone produces no diff — increment `smc_b_client_secret_version` to push a
 rotated value.
 
-Write-only arguments need Terraform 1.11+ and keycloak provider 5.9+. If your
+The SMTP password of the realm (`smtp_auth_password`) is handled the same way,
+through `password_wo`; increment `smtp_auth_password_version` to push a rotated
+password. It used to be persisted: earlier state versions and their backups
+still contain it, so rotate the SMTP password once after the upgrade.
+
+Write-only arguments need Terraform 1.11+ and keycloak provider 5.11+. If your
 working directory still has a `.terraform.lock.hcl` from an earlier run pinning
 an older provider, `terraform init` keeps that version and the apply fails with
 `The attribute client_secret is required` — delete the lock file (it is not
@@ -225,11 +230,16 @@ Variables marked **required** have no default; an apply without them fails.
 
 #### Email binding (OTP delivery)
 
-| Variable    | Type   | Default | Description                                                                                                 |
-|-------------|--------|---------|-------------------------------------------------------------------------------------------------------------|
-| `smtp_host` | string | `""`    | SMTP host for the realm's `smtpServer` config (e.g. MailCatcher). Empty omits the block entirely.           |
-| `smtp_port` | string | `"25"`  | SMTP port                                                                                                   |
-| `smtp_from` | string | `""`    | Sender address. Required by Keycloak whenever `smtp_host` is set — a missing or invalid `from` is rejected. |
+| Variable                     | Type   | Default | Description                                                                                                                                                                                                      |
+|------------------------------|--------|---------|------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| `smtp_host`                  | string | `""`    | SMTP host for the realm's `smtpServer` config (e.g. MailCatcher). Empty omits the block entirely.                                                                                                                |
+| `smtp_port`                  | string | `"25"`  | SMTP port                                                                                                                                                                                                        |
+| `smtp_from`                  | string | `""`    | Sender address. Required by Keycloak whenever `smtp_host` is set — a missing or invalid `from` is rejected.                                                                                                      |
+| `smtp_starttls`              | bool   | `false` | Enables STARTTLS                                                                                                                                                                                                 |
+| `smtp_ssl`                   | bool   | `false` | Enables SSL/TLS (implicit TLS, usually port 465)                                                                                                                                                                 |
+| `smtp_auth_username`         | string | `""`    | SMTP username. Empty disables SMTP authentication.                                                                                                                                                               |
+| `smtp_auth_password`         | string | `""`    | SMTP password, required when `smtp_auth_username` is set. Ephemeral, written through the provider's write-only argument — not persisted in the state. Set via `TF_VAR_smtp_auth_password`, not in a tfvars file. |
+| `smtp_auth_password_version` | number | `1`     | Increment whenever `smtp_auth_password` changes. A write-only argument is invisible to Terraform after the apply, so a changed password alone produces no diff.                                                  |
 
 #### Notification Service
 

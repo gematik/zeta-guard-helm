@@ -78,7 +78,7 @@ authserver:
         readOnlyRootFilesystem: false
       image:
         repository: keychain-generator
-        tag: 2.0.11
+        tag: 2.0.13
       imagePullPolicy: IfNotPresent
   serviceAccount:
     create: true
@@ -96,6 +96,10 @@ authserver:
     enabled: true
     # ISO-8601 duration between two checks, hours or less. The first check runs one interval after startup.
     interval: PT1H
+  # Keycloak's default HTTP client, used for all outbound requests of the authserver (e.g. SekIDP and Federation Master).
+  httpClient:
+    # Timeout in milliseconds for establishing the TCP connection; -1 waits without bound (Keycloak's own default).
+    establishConnectionTimeoutMillis: 5000
   # keycloak-copy: copies /opt/keycloak from the image into the pod's writable volume.
   initContainer:
     # Overrides on top of defaultContainerSecurityContext.
@@ -135,7 +139,9 @@ authserver:
   # to the PEP proxy, which denies them with 403, and a dedicated admin ingress is
   # created for this hostname. The master realm is blocked because it carries the
   # admin token endpoint; ZETA traffic runs on the zeta-guard realm and is
-  # unaffected. Terraform/CI must use this hostname for keycloak_url.
+  # unaffected. Terraform/CI must use this hostname for keycloak_url. The realms'
+  # zeta resource (client management, e-mail endpoints) is closed on this hostname
+  # (404): it serves no admin purpose and is only reachable through the PEP.
   adminHostname: ""
   # TLS secret for the admin ingress. Defaults to "zeta-guard-admin-tls".
   # For local/KIND environments reuse the main cert by setting this to "zeta-guard-tls"
@@ -150,7 +156,7 @@ authserver:
   genesisHash:
   image:
     repository: keycloak-zeta
-    tag: 2.0.4
+    tag: 2.0.5
   imagePullPolicy: Always
   imagePullSecrets: [ ]
   # authserver.podLabels is a map of labels to add to the authserver pod.
@@ -178,6 +184,18 @@ authserver:
   # value invalidates all existing SMC-B user hashes.
   # Recommended format: UUID, e.g. $(uuidgen)
   smcbHashingPepper:
+  # Secret the PEP presents to the authserver (Secret pep-authserver-shared-secret, header zeta-pep-auth).
+  # Empty: the chart generates it on first install and reads the existing cluster Secret via lookup on
+  # upgrades. Set it or pepSharedSecretRef when the chart is rendered without cluster access (helm
+  # template, GitOps tools such as Argo CD): there is no lookup, so an empty value yields a new secret on
+  # every rendering.
+  # At least 32 characters of A-Z, a-z, 0-9, "-" and "_", e.g. $(openssl rand -hex 32)
+  # After a change restart authserver and PEP together.
+  pepSharedSecret:
+  # Name of a self-managed Secret to use instead; the chart then creates none and ignores pepSharedSecret.
+  # It needs the keys 'secret' (the value) and 'pep-auth.conf' (one line:
+  # proxy_set_header zeta-pep-auth "<value>";).
+  pepSharedSecretRef: ""
   admin:
     username: admin
     password:
@@ -243,6 +261,15 @@ authserver:
   # print full stacktraces for startup/build errors. It does not change the
   # runtime log level — use authserver.log.level for that.
   verbose: false
+  # A_25744 / A_27260: Keycloak's HTTP access log. Off by default: its default pattern (`common`)
+  # writes the client address and the full request line including the query string
+  # (`client_id`, `login_hint`, `state`) to stdout, and the same line is exported through OTLP
+  # (KC_TELEMETRY_LOGS_ENABLED) to the Diensthersteller's backend. Enable it only for diagnosis.
+  # Without `pattern`, Keycloak's `common` is used; a pattern without `%h` and `%r` is safer,
+  # e.g. '%t %m %U %s %D' (the path can still carry identifiers, e.g. /zeta/clients/{client_id}).
+  accessLog:
+    enabled: false
+    pattern: ""
   config:
     maxClients: "256"
     userIdleTTL: "P1Y"
@@ -384,7 +411,7 @@ pepproxy:
   image:
     repository: ngx_pep
     # `pep_pdp_url` (nginxConf.pepInternalUrl) needs a PEP image >= 2.0.0-rc1; off by default.
-    tag: 2.0.2
+    tag: 2.0.3
   imagePullPolicy: Always
   imagePullSecrets: [ ]
   # pepproxy.podLabels is a map of labels to add to the pepproxy pod.
@@ -414,6 +441,10 @@ pepproxy:
   workerRlimitNofile: 40960
   wellKnownBase: http://localhost
   wellKnownResourceSuffix: /pep/
+  # Audience of the reduced e-mail-binding token, appended to wellKnownBase. The bind-email
+  # locations require exactly this audience, Fachdienst locations (wellKnownBase audience) reject
+  # the token. Must match the Terraform variable email_binding_resource_suffix (not wired together).
+  emailBindingResourceSuffix: /email-binding
   # boolean that controls if ASL should be enabled (true) or not (false)
   asl_enabled: false
   #
@@ -428,6 +459,12 @@ pepproxy:
   #
   # change maximum validity of cached OCSP responses (default 24h per A_24624-01)
   # aslOcspTtl: 5m
+  #
+  # The PEP staples an OCSP response only if it is signed by the issuer certificate from the
+  # asl-identity secret or by a certificate that issuer issued for OCSP signing. If the responder
+  # signs with another certificate, put it (PEM, one or more certificates) under the key
+  # "ocsp-signer-cert" into the asl-identity secret and set this to true.
+  aslOcspSignerCert: false
   #
   nginxConf:
     configMapName: pep-nginx-conf
@@ -592,7 +629,7 @@ pepproxy:
 pepproxyMetricsEnabled: false
 
 # pepproxyMetricsExporterImage is required if pepproxyMetricsEnabled is true
-pepproxyMetricsExporterImage: nginx/nginx-prometheus-exporter:1.5.3@sha256:85666e7fde7e253f1c6d978f9a961245df4c9cdb7677e1866d9bb28e8f9ee41d
+pepproxyMetricsExporterImage: europe-west3-docker.pkg.dev/gematik-pt-zeta-prod/zeta-dcr/nginx-prometheus-exporter:1.5.3@sha256:85666e7fde7e253f1c6d978f9a961245df4c9cdb7677e1866d9bb28e8f9ee41d
 
 # pepproxyTracingEnabled enables tracing for nginx
 pepproxyTracingEnabled: true
@@ -656,7 +693,7 @@ cloudnativePg:
   # Anchored (&keycloakDbImage) so keycloak-db.cluster.imageName below stays in lockstep —
   # the two are otherwise-independent config surfaces (see keycloak-db comment) and a plain
   # copy would silently drift on the next image bump.
-  imageName: &keycloakDbImage europe-west3-docker.pkg.dev/gematik-pt-zeta-prod/zeta-dcr/postgres:17.11-standard-trixie
+  imageName: &keycloakDbImage europe-west3-docker.pkg.dev/gematik-pt-zeta-prod/zeta-dcr/postgres:17.12-standard-trixie
   imagePullPolicy: ""
   resources:
     requests:
@@ -732,7 +769,7 @@ clusterIssuer: ""
 # after adoption renders and manages the Certificate normally.
 certificateAdoption:
   # needs kubectl + bash; same default as the token-renewer worker image
-  image: google/cloud-sdk:549.0.0
+  image: europe-west3-docker.pkg.dev/gematik-pt-zeta-prod/zeta-dcr/cloud-sdk:549.0.0@sha256:5b102696cf8ef967a1443336b20c90c0b3fa2ea5d3c6f849efa6a4b1ed37b390
   # Overrides on top of defaultContainerSecurityContext. Writable root
   # filesystem: kubectl caches discovery data under $HOME.
   containerSecurityContext:
@@ -745,9 +782,9 @@ gematik:
   tiSiem:
     # serviceAccountEmailAddress refers to a Google service account to be impersonated
     serviceAccountEmailAddress: ""
-    # idTokenAudience is the audience claim used in generateIdToken (ti-sim-token-renewer-cronjob).
+    # idTokenAudience is the audience claim used in generateIdToken (ti-siem-token-renewer-cronjob).
     # Typically, the OAuth 2.0 Client ID of the IAP-protected BDE data receiver.
-    idTokenAudience: "833409780574-lilt6qf6lli28r16b72q3p8epefop2gr.apps.googleusercontent.com"
+    idTokenAudience: "619973575428-l0t94q3skh0lgf9mn939rcqog0fijnmt.apps.googleusercontent.com"
 
   tiSim:
     # serviceAccountEmailAddress refers to a Google service account to be impersonated
@@ -773,11 +810,26 @@ ingressClassName: "nginx"
 # If ingressEnabled is true, Ingresses are deployed.
 ingressEnabled: true
 ingressMasterAnnotations: { }
+# Annotations added to the PEP minion and the WebSocket minion. Not to the /auth
+# minion — the rate limit below belongs on the PEP paths, not on the realm
+# endpoints; use ingressAuthAnnotations for that one.
 ingressMinionAnnotations:
   # setting default rate limit to comply with A_26668-02, please change these settings according to your installation
   nginx.org/limit-req-rate: "20r/s"
   nginx.org/limit-req-key: "${binary_remote_addr}"
   nginx.org/limit-req-zone-size: "10m"
+# Annotations added to the /auth minion Ingress (zeta-guard-auth).
+# The four annotations the chart sets there itself — mergeable-ingress-type,
+# lb-method, ssl-services and location-snippets (ssl-client-cert header, revocation,
+# zeta resource and admin denials) — are rejected with an error rather than silently
+# dropped.
+ingressAuthAnnotations: { }
+# Annotations added to the admin minion Ingress (zeta-guard-admin-auth), rendered
+# only with authserver.adminHostname set.
+# The four annotations the chart sets there itself — mergeable-ingress-type,
+# lb-method, ssl-services and location-snippets (revocation and zeta resource
+# denials) — are rejected with an error rather than silently dropped.
+ingressAdminAnnotations: { }
 
 # Render F5-NIC-specific annotations on the Ingresses. Does NOT install the NIC —
 # that is `nginx-ingress.enabled`. Set false for non-F5 ingress controllers.
@@ -879,7 +931,7 @@ nginx-ingress:
       name: nginx
     image:
       repository: "europe-west3-docker.pkg.dev/gematik-pt-zeta-prod/zeta-dcr/nginx-ingress"
-      tag: 2.0.2
+      tag: 2.0.3
     service:
       # Default for standalone/cloud installs.
       type: LoadBalancer
@@ -892,13 +944,14 @@ nginx-ingress:
     enableSnippets: true
     config:
       entries:
-        # default NIC log format extended with request/upstream timing info
-        # (mirrors the PEP proxy's log_format)
+        # NIC log format with request/upstream timing info (mirrors the PEP proxy's
+        # log_format zeta_access). A_28960 / A_25744: no client address ($remote_addr is the
+        # real client IP here, so it is logged as `-`), no User-Agent, Referer or
+        # X-Forwarded-For and no request target, they reach the operator via kubectl logs
         log-format: >-
-          $remote_addr - $remote_user [$time_local] "$request"
+          - - $remote_user [$time_local] "$request_method - $server_protocol"
           $status $body_bytes_sent ${request_time}s
           (${upstream_connect_time},${upstream_header_time},${upstream_response_time})
-          "$http_referer" "$http_user_agent" "$http_x_forwarded_for"
         # impl. nginx.org/lb-method: "hash $zeta_route consistent"
         main-snippets: |
           # see https://github.com/openresty/headers-more-nginx-module
@@ -963,7 +1016,20 @@ nginx-ingress:
               # proxy chain metadata; not an address, but nothing downstream should trust it
               "Via"
               # client certificate of a resource server; only the ingress itself may set it (ingress-auth.yaml)
-              "ssl-client-cert";
+              "ssl-client-cert"
+              # caller context the PEP injects towards its upstreams (proxy_headers.conf); the authserver's
+              # client management and Fachdienste take the caller from it, so only the PEP may set it
+              "ZETA-Client-Data"
+              "ZETA-User-Info"
+              "ZETA-PoPP-Token-Content"
+              "ZETA-Access-Token-Content"
+              # legacy Hixie-76 WebSocket handshake keys; Netty (under Keycloak) expects an implicit 8-byte body
+              # for a GET carrying both, so on a pooled upstream connection the next client's request loses its
+              # first 8 bytes and fails. RFC 6455 uses "Sec-WebSocket-Key" without a digit, which stays
+              "Sec-WebSocket-Key1"
+              "Sec-WebSocket-Key2"
+              # the PEP's secret towards the authserver (authserver/pep-shared-secret.yaml)
+              "zeta-pep-auth";
 
           map $cookie_zeta_route $zeta_route {
               ""      $request_id;
@@ -1120,7 +1186,7 @@ opa:
 
     # opa.workloadIdentityFederation.worker is required if opa.workloadIdentityFederation.enabled is true
     worker:
-      image: google/cloud-sdk:549.0.0
+      image: europe-west3-docker.pkg.dev/gematik-pt-zeta-prod/zeta-dcr/cloud-sdk:549.0.0@sha256:5b102696cf8ef967a1443336b20c90c0b3fa2ea5d3c6f849efa6a4b1ed37b390
       imagePullPolicy: IfNotPresent
       imagePullSecrets: [ ]
       resources:
@@ -1264,7 +1330,7 @@ notificationService:
     waitForDb:
       enabled: true
       # busybox provides `nc` for the TCP check.
-      image: busybox:1.37.0@sha256:9db7b59979c38555a39def84a31fb98b5296952f9e3afd4f6f11f05b07adfab0
+      image: europe-west3-docker.pkg.dev/gematik-pt-zeta-prod/zeta-dcr/busybox:1.37.0@sha256:a7dbc319b1438115a207e11930dc4bb3e643dcb3ec0bdd694bb36cd8fad289ec
       imagePullPolicy: IfNotPresent
       # DB host/port to probe. Empty host -> "<clusterName>-rw". Set for external DB.
       host: ""
@@ -1281,7 +1347,7 @@ notificationService:
     # (record purging is in-app).
     cloudnativePg:
       instances: 1
-      imageName: europe-west3-docker.pkg.dev/gematik-pt-zeta-prod/zeta-dcr/postgres:17.11-standard-trixie
+      imageName: europe-west3-docker.pkg.dev/gematik-pt-zeta-prod/zeta-dcr/postgres:17.12-standard-trixie
       imagePullPolicy: ""
       # enablePDB: leave unset for the CNPG default; set false on single-instance stages
       storage:
@@ -1970,19 +2036,64 @@ telemetry-gateway:
         error_mode: silent
         trace_statements:
           # A_28960 - Security Monitoring - Keine Weitergabe sicherheitsrelevanter Telemetriedaten
+          # (client address, user agent, client_id, user id, product data). The Keycloak event spans carry the
+          # client IP as `ipAddress` and the client_id as `kc.clientId` / `kc.details.client_assertion_*`.
           - context: span
             statements:
               - delete_key(span.attributes, "app.installation.id")
               - delete_key(span.attributes, "client.address")
               - delete_key(span.attributes, "http.client_ip")
+              - delete_key(span.attributes, "http.user_agent")
+              - delete_key(span.attributes, "ipAddress")
+              - delete_key(span.attributes, "kc.clientId")
+              - delete_key(span.attributes, "kc.details.client_assertion_id")
+              - delete_key(span.attributes, "kc.details.client_assertion_issuer")
+              - delete_key(span.attributes, "kc.details.client_assertion_sub")
+              - delete_key(span.attributes, "kc.userId")
+              - delete_key(span.attributes, "product.id")
+              - delete_key(span.attributes, "product.version")
               - delete_key(span.attributes, "user.roles")
+              - delete_key(span.attributes, "user_agent.original")
+              - delete_key(span.attributes, "zeta.client.id")
+              - delete_key(span.attributes, "zeta.client.ip")
 
           - context: spanevent
             statements:
               - delete_key(spanevent.attributes, "app.installation.id")
               - delete_key(spanevent.attributes, "client.address")
               - delete_key(spanevent.attributes, "http.client_ip")
+              - delete_key(spanevent.attributes, "http.user_agent")
+              - delete_key(spanevent.attributes, "ipAddress")
+              - delete_key(spanevent.attributes, "kc.clientId")
+              - delete_key(spanevent.attributes, "kc.details.client_assertion_id")
+              - delete_key(spanevent.attributes, "kc.details.client_assertion_issuer")
+              - delete_key(spanevent.attributes, "kc.details.client_assertion_sub")
+              - delete_key(spanevent.attributes, "kc.userId")
+              - delete_key(spanevent.attributes, "product.id")
+              - delete_key(spanevent.attributes, "product.version")
               - delete_key(spanevent.attributes, "user.roles")
+              - delete_key(spanevent.attributes, "user_agent.original")
+              - delete_key(spanevent.attributes, "zeta.client.id")
+              - delete_key(spanevent.attributes, "zeta.client.ip")
+        log_statements:
+          # PEP log lines (syslog/http_proxy) that reach the Diensthersteller. `$$1`/`$$2` are the collector's
+          # escape for a literal `$1`/`$2`.
+          # A_28960 / A_25744: nginx error_log lines carry `client: <ip>` and nginx cannot omit it. The address
+          # is security telemetry (A_28783) that TI-SIEM and TI-SIM need, so it is masked here and not in
+          # transform/redact_nginx_request_target (shared with logs/ti_sim).
+          # A_27260 / A_25744: the request line of the access log (`"GET /path?query HTTP/1.1"`) must not
+          # carry paths and queries that can hold identifiers. The PEP's log_format (zeta_access) logs the
+          # placeholder `-` instead of a target; the pattern leaves exactly that placeholder alone and masks
+          # any real target, as a second safeguard for images or formats that still log one. The
+          # container's stdout is not affected.
+          - context: log
+            conditions:
+              - resource.attributes["service.name"] == "ZETA Guard PEP HTTP proxy"
+            statements:
+              - 'replace_pattern(log.body, "(client: )[^,\\s]+", "$$1<redacted>") where IsString(log.body)'
+              - 'replace_pattern(log.attributes["message"], "(client: )[^,\\s]+", "$$1<redacted>") where IsString(log.attributes["message"])'
+              - 'replace_pattern(log.body, "\"([A-Z]+) (?:[^ \"-][^ \"]*|-[^ \"]+)( HTTP/[0-9.]+\")", "\"$$1 <redacted>$$2") where IsString(log.body)'
+              - 'replace_pattern(log.attributes["message"], "\"([A-Z]+) (?:[^ \"-][^ \"]*|-[^ \"]+)( HTTP/[0-9.]+\")", "\"$$1 <redacted>$$2") where IsString(log.attributes["message"])'
 
       # sets `server.address` attribute for TI-SIEM and TI-SIM
       transform/siem_and_sim:
@@ -2104,21 +2215,6 @@ telemetry-gateway:
               - 'replace_pattern(log.attributes["message"], "(upstream: \"[a-z]+://[^/\"]*)[^\"]*\"", "$$1/\"") where IsString(log.attributes["message"])'
               - 'replace_pattern(log.attributes["message"], "(referrer: )\"[^\"]*\"", "$$1\"<redacted>\"") where IsString(log.attributes["message"])'
 
-      # A_27260 / A_25744: the PEP's access-log lines (syslog/http_proxy) carry the request line
-      # `"GET /path?query HTTP/1.1"`. They reach only the Diensthersteller's backend (ti_sim and
-      # ti_siem drop them), whose operator must not receive paths and queries that can carry
-      # identifiers. Method and HTTP version stay; the target is masked. The container's stdout
-      # is not affected. `$$1`/`$$2` are the collector's escape for a literal `$1`/`$2`.
-      transform/redact_access_request_target:
-        error_mode: ignore
-        log_statements:
-          - context: log
-            conditions:
-              - resource.attributes["service.name"] == "ZETA Guard PEP HTTP proxy"
-            statements:
-              - 'replace_pattern(log.body, "\"([A-Z]+) [^ \"]+( HTTP/[0-9.]+\")", "\"$$1 <redacted>$$2") where IsString(log.body)'
-              - 'replace_pattern(log.attributes["message"], "\"([A-Z]+) [^ \"]+( HTTP/[0-9.]+\")", "\"$$1 <redacted>$$2") where IsString(log.attributes["message"])'
-
       filter/security_kpis_corrected:
         error_mode: ignore
         metric_conditions:
@@ -2132,7 +2228,7 @@ telemetry-gateway:
             )
 
       filter/dienst_hersteller:
-        # removes attack detection, authn_*, and policy decision logs
+        # removes attack detection, authn_*, policy decision logs and the authserver HTTP access log
         # removes security event metrics
         error_mode: ignore
         log_conditions:
@@ -2144,6 +2240,17 @@ telemetry-gateway:
               IsMatch(log.event_name, "^zeta\\.authn\\..+$") or
               IsMatch(log.attributes["event_type"], "^authn_.+") or
               log.attributes["opa.event_type"] == "decision_log"
+            )
+          # A_25744 / A_27260: the authserver's HTTP access log (authserver.accessLog.enabled, off
+          # by default) carries the client address and the request line with its query. It must
+          # not reach the Diensthersteller's backend even when switched on. The logger name
+          # arrives as `bridge.name` attribute or as instrumentation scope, depending on the
+          # Keycloak/Quarkus OTLP log bridge; either matches.
+          - >-
+            HasPrefix(resource.attributes["service.name"], "ZETA Guard ") and
+            (
+              log.attributes["bridge.name"] == "org.keycloak.http.access-log" or
+              instrumentation_scope.name == "org.keycloak.http.access-log"
             )
         metric_conditions:
           - >-
@@ -2409,7 +2516,7 @@ telemetry-gateway:
         resource:
           "service.name": "ZETA Guard PEP HTTP proxy"
         # With pepproxyTracingEnabled the access log line carries
-        # `trace_id=<32 hex>` and `span_id=<16 hex>` (log_format main_traced).
+        # `trace_id=<32 hex>` and `span_id=<16 hex>` (log_format zeta_access).
         # Lift them into the log record's TraceId/SpanId so logs correlate
         # with traces. Each ID has its own parser, so position, order and
         # separators don't matter. Lines without a (valid) ID — untraced
@@ -2461,7 +2568,6 @@ telemetry-gateway:
             - memory_limiter
             - filter/dienst_hersteller
             - transform/redact_nginx_request_target
-            - transform/redact_access_request_target
             - transform/dienst_hersteller
             - transform/error_body
             - redaction/zeta_guard
@@ -2738,9 +2844,9 @@ kpiMetricsPersistence:
     # entirely, with no automatic catch-up until the next day's run.
     schedule: "59 23 * * *"
     image:
-      repository: python
-      # tag: "3.12-slim"
-      digest: "sha256:2c941e860699f878900b0edc2403613c234d4b32eda3cc9fa7036991a2a63c4a"
+      repository: europe-west3-docker.pkg.dev/gematik-pt-zeta-prod/zeta-dcr/python
+      # tag: "3.12.16-slim"
+      digest: "sha256:5b5fe805d367f8f5a359ded6ab2652b7f9a206453ee6ee789c0045ba6ec15016"
       pullPolicy: IfNotPresent
     backoffLimit: 3
     resources:
@@ -2819,6 +2925,10 @@ kpiPrometheus:
   # runAsUser/runAsGroup/fsGroup to an explicit `null` so the SCC assigns them.
   configmapReload:
     prometheus:
+      image:
+        repository: europe-west3-docker.pkg.dev/gematik-pt-zeta-prod/zeta-dcr/prometheus-config-reloader
+        # tag: "v0.93.1"
+        digest: "sha256:428f088fe6fe07ab138bda92113664b04848a1dc408e4d3680a60ecdb55d1a65"
       containerSecurityContext:
         allowPrivilegeEscalation: false
         readOnlyRootFilesystem: true
@@ -2841,6 +2951,7 @@ kpiPrometheus:
       capabilities:
         drop: ["ALL"]
     image:
+      repository: europe-west3-docker.pkg.dev/gematik-pt-zeta-prod/zeta-dcr/prometheus
       # tag: "v3.13.2"
       digest: "sha256:508729e0e2d18e11fd742a5a5ca70e557b940a93948c3c95fd0123a6fd538b69"
     persistentVolume:

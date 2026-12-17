@@ -416,6 +416,9 @@ pepproxy:
   # aslOcsp: "http://example.org/ocsp"
   # Change maximum validity of cached OCSP responses (default 24h per A_24624-01):
   # aslOcspTtl: 5m
+  # Trust the certificates under the key "ocsp-signer-cert" of the asl-identity secret as signers
+  # of the OCSP response, for a responder that does not sign with the issuer certificate:
+  # aslOcspSignerCert: true
   # HSM-backed ASL signer key as store URI, e.g. "store:hsm:asl-signer.p256".
   # Replaces the signer-key file from the asl-identity secret; requires hsmProxyAddr.
   asl_hsm_key: null
@@ -646,6 +649,8 @@ ingressClassName: "nginx"
 ingressEnabled: true
 ingressMasterAnnotations: {}
 ingressMinionAnnotations: {}
+ingressAuthAnnotations: {}
+ingressAdminAnnotations: {}
 
 # Deploy the bundled nginx-ingress controller
 nginxIngressEnabled: true
@@ -663,7 +668,7 @@ nginxIngressHsm: false
 # such a Certificate exists; afterwards the chart manages it normally.
 certificateAdoption:
   # Needs kubectl + bash; same default as the token-renewer worker image.
-  image: google/cloud-sdk:549.0.0
+  image: europe-west3-docker.pkg.dev/gematik-pt-zeta-prod/zeta-dcr/cloud-sdk:549.0.0@sha256:5b102696cf8ef967a1443336b20c90c0b3fa2ea5d3c6f849efa6a4b1ed37b390
   # Overrides on top of defaultContainerSecurityContext (kubectl writes to $HOME).
   containerSecurityContext:
     readOnlyRootFilesystem: false
@@ -826,7 +831,7 @@ opa:
       schedule: "*/45 * * * *"
       backoffLimit: 5
     worker:
-      image: google/cloud-sdk:549.0.0
+      image: europe-west3-docker.pkg.dev/gematik-pt-zeta-prod/zeta-dcr/cloud-sdk:549.0.0@sha256:5b102696cf8ef967a1443336b20c90c0b3fa2ea5d3c6f849efa6a4b1ed37b390
       imagePullPolicy: IfNotPresent
       imagePullSecrets: [ ]
       resources:

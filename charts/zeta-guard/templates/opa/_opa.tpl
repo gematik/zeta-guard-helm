@@ -181,3 +181,79 @@ distributed_tracing:
   service_name: "ZETA Guard PDP policy engine (simulation)"
 {{- end }}
 {{- end }}
+
+{{/* Renews the opa-gcp-token Secret. */}}
+{{- define "opa.tokenRenewerScript" -}}
+set -euo pipefail
+echo "Beginne Token-Erneuerung..."
+
+# 1. K8s Service Account Token aus dem projizierten Volume lesen
+K8S_TOKEN=$(cat /var/run/secrets/sts.googleapis.com/serviceaccount/token)
+
+# 2. Token beim GCP Security Token Service (STS) gegen ein GCP Access Token tauschen
+# JSON-Payload für STS aufbauen
+{{- $resourceNameOfIdentityProvider := include "gematik.full-resource-name-of-identity-provider" . }}
+GCP_STS_SCOPE="https://www.googleapis.com/auth/cloud-platform"
+read -r -d '' STS_PAYLOAD << JSON || true
+{
+  "grant_type": "urn:ietf:params:oauth:grant-type:token-exchange",
+  "subject_token_type": "urn:ietf:params:oauth:token-type:jwt",
+  "requested_token_type": "urn:ietf:params:oauth:token-type:access_token",
+  "subject_token": "${K8S_TOKEN}",
+  "audience": "{{ $resourceNameOfIdentityProvider }}",
+  "scope": "${GCP_STS_SCOPE}"
+}
+JSON
+
+# Debug: STS Payload (ohne sensiblen Token-Inhalt)
+echo "STS Payload (redacted):" >&2
+echo "$STS_PAYLOAD" | sed -E 's/("subject_token"\s*:\s*")([^"]+)(")/\1<REDACTED>\3/' >&2
+echo "" >&2
+
+# K8s JWT gegen kurzlebiges GCP Access Token eintauschen (mit Debug-Ausgabe)
+HTTP_CODE=$(curl -s -o /tmp/sts.json -w "%{http_code}" -X POST \
+  "https://sts.googleapis.com/v1/token" \
+  --json "$STS_PAYLOAD")
+command -v python3 >/dev/null 2>&1 || { echo "python3 not found in image" >&2; exit 1; }
+GCP_ACCESS_TOKEN=$(python3 -c 'import json; print(json.load(open("/tmp/sts.json")).get("access_token",""))')
+
+if [ "$HTTP_CODE" != "200" ] || [ -z "$GCP_ACCESS_TOKEN" ] || [ "$GCP_ACCESS_TOKEN" = "null" ]; then
+  echo "FEHLER: STS Aufruf fehlgeschlagen (HTTP $HTTP_CODE)." >&2
+  echo "STS Antwort:" >&2
+  cat /tmp/sts.json >&2 || true
+  echo "" >&2
+  echo "Verwendete Audience: {{ $resourceNameOfIdentityProvider }}" >&2
+  echo "Verwendeter Scope: $GCP_STS_SCOPE" >&2
+  # uncomment when debugging
+  #echo "Verwendeter token: $K8S_TOKEN" >&2
+  exit 1
+fi
+
+# 3. GSA-Impersonation: STS Access Token gegen GSA Access Token tauschen (GAR-kompatibel)
+IAM_CRED_URL="https://iamcredentials.googleapis.com/v1/projects/-/serviceAccounts/{{ .Values.opa.workloadIdentityFederation.sts.sa }}:generateAccessToken"
+echo "used url for impersonation: $IAM_CRED_URL"
+
+IMP_HTTP_CODE=$(curl -s -o /tmp/imp.json -w "%{http_code}" -X POST \
+  "$IAM_CRED_URL" \
+  --oauth2-bearer "${GCP_ACCESS_TOKEN}" \
+  --json '{"scope":["https://www.googleapis.com/auth/cloud-platform"],"lifetime":"3600s"}')
+IMP_TOKEN=$(python3 -c 'import json; print(json.load(open("/tmp/imp.json")).get("accessToken",""))')
+
+if [ "$IMP_HTTP_CODE" != "200" ] || [ -z "$IMP_TOKEN" ] || [ "$IMP_TOKEN" = "null" ]; then
+  echo "FEHLER: GSA-Impersonation fehlgeschlagen (HTTP $IMP_HTTP_CODE)." >&2
+  echo "Antwort IAM Credentials API:" >&2
+  cat /tmp/imp.json >&2 || true
+  exit 1
+fi
+
+# 4. Das Secret 'opa-gcp-token' mit dem neuen, base64-kodierten Token patchen
+# Für GAR via Basic muss der Dateiinhalt exakt "oauth2accesstoken:<ACCESS_TOKEN>" sein.
+# Zuerst die Klartext-Datei, dann base64-kodiere den Dateiinhalt.
+echo -n "oauth2accesstoken:${IMP_TOKEN}" > /tmp/gar_basic.txt
+ENCODED_TOKEN=$(base64 -w0 /tmp/gar_basic.txt 2>/dev/null || base64 /tmp/gar_basic.txt | tr -d '\n')
+
+kubectl patch secret opa-gcp-token --type=merge -p "{\"data\":{\"token\":\"${ENCODED_TOKEN}\"}}"
+kubectl annotate --overwrite secret opa-gcp-token last-updated="$(date -u +"%Y-%m-%dT%H:%M:%SZ")"
+
+echo "Kubernetes Secret 'opa-gcp-token' aktualisiert (Basic-Präfix gesetzt)."
+{{- end }}

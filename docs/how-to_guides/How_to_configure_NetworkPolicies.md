@@ -120,7 +120,11 @@ pod may reach that responder.
   (message M2). The response is cached, by default for up to 24 hours
   (`pepproxy.aslOcspTtl`, A_24624-01). `pepproxy.aslOcsp` sets a responder
   URL that replaces the AIA URL (allow that responder's address instead), or
-  disables the check with `"off"`.
+  disables the check with `"off"`. The PEP staples a response only if its
+  signature and validity period verify. The signer must be the issuer
+  certificate from the `asl-identity` secret, a certificate that issuer issued
+  for OCSP signing, or a certificate from the key `ocsp-signer-cert` of that
+  secret (`pepproxy.aslOcspSignerCert: true`).
 - **`ocspCabForum`:** When `pep-proxy` terminates TLS itself (listener 8443,
   active when `pepproxy.hsmProxyAddr` is set), nginx staples the revocation
   status of its TLS server certificate to the handshake (`ssl_stapling on;` in
@@ -351,8 +355,9 @@ terminates TLS itself. It currently does not use `ocspSmcbTsp` (see
     port `8080` (the pod's `targetPort`), not the service port `80`, because
     kindnet enforces NetworkPolicy after kube-proxy DNAT. External PoPP
     endpoints in production are covered by `egress.popp.ipBlocks`.
-> - `opa-token-renewer-cronjob`, `opa-rollout-restart-cronjob`, and
-    `ti-sim-token-renewer-cronjob` all use the same pod labels as the `opa`
+> - `opa-token-renewer-cronjob`, `opa-rollout-restart-cronjob`,
+    `ti-sim-token-renewer-cronjob`, `ti-siem-token-renewer-cronjob` and the Job
+    `token-renewer-initial-<revision>` all use the same pod labels as the `opa`
     deployment (`app.kubernetes.io/name: opa`), so they are covered by the
     `opa-egress` NetworkPolicy — no separate policy is needed. Consequently,
     the `opa` egress must include both the artifact registry IPs (for OPA

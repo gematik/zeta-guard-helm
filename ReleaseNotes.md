@@ -2,6 +2,94 @@
 
 # Release Notes ZETA Guard Helm Charts
 
+## Release 2.0.8
+
+### added:
+
+- `authserver.accessLog.enabled` (default `false`) and `authserver.accessLog.pattern` to switch the Keycloak HTTP access
+  log on for diagnosis and choose its pattern.
+- `ingressAuthAnnotations` (default `{}`) adds annotations to the `/auth` minion Ingress (`zeta-guard-auth`), which was
+  the only minion without such a value. Separate from `ingressMinionAnnotations` (PEP and WebSocket minions), so the
+  default rate limit there does not reach the realm endpoints. `nginx.org/location-snippets` cannot be set through it:
+  the chart sets that annotation itself (`ssl-client-cert` header, revocation and admin denials) and wins over a value
+  given here.
+- `authserver.httpClient.establishConnectionTimeoutMillis` (default `5000`): connect timeout of Keycloak's default HTTP
+  client, used for all outbound requests of the authserver. Before, Keycloak's default of -1 applied, so a
+  request to an unresponsive host (e.g. a sectoral IDP named via `idp_iss`) waited for the operating system's TCP
+  timeout.
+- `pepproxy.emailBindingResourceSuffix` (default `/email-binding`) and the Terraform variable
+  `email_binding_resource_suffix` (same default): path suffix that forms the audience of the reduced e-mail-binding
+  token (`pepproxy.wellKnownBase` + suffix). Both must match; they are not wired together.
+- SBOM: images used only by `helm test` hooks are marked with `scope: excluded` and the property `zeta:helm-hook: test`.
+- `pepproxy.aslOcspSignerCert` (default `false`): trusts the certificates under the key `ocsp-signer-cert` of the
+  `asl-identity` secret as signers of the OCSP response for the ASL signer certificate. Needed with a PEP image that
+  verifies the response before stapling it, if the responder signs neither with the issuer certificate nor with a
+  certificate that issuer issued for OCSP signing; without it such a PEP staples no response.
+
+### changed:
+
+- **BREAKING** No upgrade of an existing installation: the authserver 2.0.5 (Keycloak 26.8) cannot migrate the
+  Keycloak database of an earlier version. Install this release with an empty Keycloak database and an empty
+  notification-service database, delete the Terraform state and apply the Terraform configuration again.
+- A_28960, A_25744: PEP and NIC access logs, the PEP `error_log` and the operator traces no longer carry client
+  identifiers (client IP, user agent, referer, request target, client_id, user id). The PEP access log uses its own
+  `log_format zeta_access` and the PEP `error_log` on stdout is limited to `crit`.
+- Terraform: the realm's SMTP password (`smtp_auth_password`) is no longer persisted in the state. It is ephemeral and
+  written through the provider's write-only argument; set it via `TF_VAR_smtp_auth_password` and increment the new
+  variable `smtp_auth_password_version` to push a rotated password. **Requires keycloak provider `>= 5.11.0`.** Earlier
+  state versions still contain the password, so rotate it once after the upgrade.
+- The Keycloak HTTP access log of the authserver is off by default (A_25744, A_27260). Before, every request
+  wrote a line with the client address and the request line including the query string (`client_id`, `login_hint`,
+  `state`) to stdout, and the same line was exported through OTLP to the Diensthersteller's backend. Enabling it again:
+  `authserver.accessLog.enabled: true`, preferably with a `pattern` without `%h` and `%r`. Even when enabled, the
+  telemetry-gateway drops these lines in `filter/dienst_hersteller`, so they never reach the Diensthersteller's backend.
+- updates PostgreSQL-Image to postgresql:17.12-standard-trixie
+- The Secrets `ti-sim-token` and `ti-siem-token` are rendered without `data`, like `opa-gcp-token` (ANFTI2-1069): the
+  chart no longer writes `data.token`, the new Job `token-renewer-initial-<revision>` fills the Secrets after every
+  install and upgrade. An Argo CD `ignoreDifferences` entry for these Secrets is no longer needed.
+- `mailcatcher`, `push-gateway` (with its PostgreSQL and Artemis) and `sekidp` (gsi-server, fedmaster) set a
+  container security context that fits the `restricted` Pod Security Standard by default (`runAsUser: 1000`; on
+  OpenShift set `runAsUser: null`).
+- `cloud-sdk`, `busybox`, `python` (now 3.12.16), `prometheus` and `prometheus-config-reloader` images are pulled from
+  the gematik registry.
+- bumps nginx-ingress-controller chart to 2.9.2
+- updates keycloak-zeta to 2.0.5, ngx_pep and nginx-ingress to 2.0.3, keychain-generator to 2.0.13
+- test environment: updates hsm_sim to 2.0.3
+
+### fixed:
+
+- WebSocket locations generated from `pepproxy.nginxConf.proxyLocations` (`websocket: true`) answer a request whose
+  `Upgrade` header names another protocol than `websocket` with HTTP 400. Before, every `Upgrade` was forwarded: with an
+  upstream that accepts another protocol (for example `h2c` on Jetty or Undertow), a client with a valid token got a
+  tunnel to the upstream on which the PEP checks nothing. WebSocket locations written by hand in
+  `pepproxy.nginxConf.locations` need the same line, see `values.yaml`:
+  `if ($http_upgrade !~* "^(websocket)?$") { return 400; }`
+- The authserver's client management and e-mail endpoints (`/auth/realms/<realm>/zeta/...`) are only reachable through
+  the PEP: closed on `authserver.adminHostname`, in the `master` realm and in every other realm or spelling; the
+  ingress also clears client-supplied `ZETA-Client-Data`, `ZETA-User-Info`, `ZETA-PoPP-Token-Content` and
+  `ZETA-Access-Token-Content` headers. Before, a forged `zeta-client-data` header was enough there.
+- Terraform disables all required actions of the `zeta-guard` realm, ZETA Guard uses none of them. Before, a client
+  could start e.g. `UPDATE_PASSWORD` via `kc_action` and give a SekIDP identity a local password.
+- The PEP authenticates to the authserver with a generated shared secret (Secret `pep-authserver-shared-secret`, header
+  `zeta-pep-auth`); the authserver believes `zeta-client-data` only together with it. Needs an authserver image that
+  reads `KC_SPI_REALM_RESTAPI_EXTENSION__ZETA__PEP_SHARED_SECRET`. Set `authserver.pepSharedSecret` or
+  `authserver.pepSharedSecretRef` when the chart is rendered without cluster access (`helm template`, Argo CD).
+- The reduced e-mail-binding token (scope `zeta:email-verify`, issued before the e-mail binding and without an OPA
+  decision) no longer carries the Guard audience. Since 2.0.2 it did, so the PEP accepted it at every Fachdienst
+  location without `pep_require_scope` and PoPP, as the identity of the KVNR. Its audience is now
+  `wellKnownBase` + `emailBindingResourceSuffix`, and only the three bind-email locations require it
+  (`pep_require_aud`). Upgrade: apply the Terraform configuration together with the chart, otherwise the
+  bind-email endpoints reject the token (audience mismatch). Running clients hold a binding token for at most 300 s.
+- `gematik.tiSiem.idTokenAudience` now defaults to the client ID of the TI-SIEM endpoint; with the previous default (the
+  TI-SIM client ID) TI-SIEM could reject all telemetry with `Invalid JWT audience`
+- The ingress clears client-supplied `Sec-WebSocket-Key1` and `Sec-WebSocket-Key2` headers. Before, one anonymous
+  request carrying both left a pooled connection to the authserver waiting for an 8-byte body, so the next client's
+  request on it failed with 400. Operators with their own ingress must clear both headers there as well.
+- `pepproxyMetricsExporterImage` defaults to the gematik registry again. Resolves ANFTI2-1122
+- updates the ZETA SDK images (testdriver, nativedriver, android-testdriver) to 2.0.10: client registration against
+  ZETA Guard 1.2.x/1.3.x works again (HTTP 400 since 2.0.9); `platform`, `product_id` and `product_version` are sent
+  only if the guard supports API 2.x (`api_versions_supported`).
+
 ## Release 2.0.7
 
 ### added:
@@ -461,6 +549,23 @@
   the authserver session alive for the policy's refresh-token TTL; refreshing an
   idle client no longer returns `400 invalid_grant` "Session not active".
   See [How to configure the authserver](docs/how-to_guides/How_to_configure_authserver.md#session-lifetime).
+
+## Release 1.3.8
+
+### changed
+
+- updates PostgreSQL-Image to postgresql:17.12-standard-trixie
+- Add IngressMinionAnnotations to ingress-auth.yaml
+- Bouncy Castle Upgrade auf 1.87 - CVE-2026-103611
+- updates authserver image `1.3.6`
+- updates pepproxy image `1.3.7`
+- update nginx-ingress image `1.3.7`
+
+### fixed:
+
+- telemetry-gateway image: `tag: "v0.157.1"` is set again next to the digest
+  (commented out since 1.3.6)
+- config changes are not always applied by Terraform
 
 ## Release 1.3.7
 
@@ -1018,6 +1123,34 @@
 - dead values `opa.workloadIdentityFederation.sts.{audience,tokenUrl,iamUrl,scope}` and
   `…gar.host` from schema/examples — never read by any template; the schema now rejects
   unknown `sts` keys.
+
+## Release 1.2.8
+
+### changed:
+
+- updates PostgreSQL-Image to postgresql:17.12-standard-trixie
+
+## Release 1.2.7
+
+### fixed:
+
+- bumped pep and nginx-ingress controller image to `1.2.3` to include ASL
+  hardening against HTTP request smuggling and updated nginx/nginx-ingress base
+  images (NIC 5.8.0, matching the nginx-ingress chart 2.9.0).
+- bumped authserver version to `1.2.5` to include the OpenJDK 21.0.13.1 security
+  update (CVE-2026-114938).
+- bumped keychain-generator image to `1.3.0-1`, rebuilt on the current JDK base
+  image because of CVE-2026-114938.
+
+### changed:
+
+- updates nginx-ingress chart to 2.9.0 (NIC 5.8.0)
+
+## Release 1.2.6
+
+### fixed:
+
+- bumped pep version to `1.2.2` to include important security hotfix.
 
 ## Release 1.2.5
 

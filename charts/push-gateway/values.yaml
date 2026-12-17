@@ -96,12 +96,14 @@ podSecurityContext:
   seccompProfile:
     type: RuntimeDefault
 
-containerSecurityContext: {}
-#  allowPrivilegeEscalation: false
-#  readOnlyRootFilesystem: true
-#  runAsNonRoot: true
-#  capabilities:
-#    drop: [ "ALL" ]
+# Fits the "restricted" Pod Security Standard. OpenShift: set runAsUser to null, the SCC assigns the UID.
+containerSecurityContext:
+  allowPrivilegeEscalation: false
+  readOnlyRootFilesystem: true
+  runAsNonRoot: true
+  runAsUser: 1000
+  capabilities:
+    drop: [ "ALL" ]
 
 # Empty push-provider config: /push/v1/notify* calls are accepted and queued,
 # but never actually delivered to a device (no APNs/Firebase credentials).
@@ -129,12 +131,13 @@ postgres:
     password: push-gateway-local-dev-password
     database: push-gateway-db
   resources: {}
-  containerSecurityContext: {}
-  #  allowPrivilegeEscalation: false
-  #  readOnlyRootFilesystem: false
-  #  runAsNonRoot: true
-  #  capabilities:
-  #    drop: [ "ALL" ]
+  containerSecurityContext:
+    allowPrivilegeEscalation: false
+    readOnlyRootFilesystem: false
+    runAsNonRoot: true
+    runAsUser: 1000
+    capabilities:
+      drop: [ "ALL" ]
 
 artemis:
   image:
@@ -146,9 +149,10 @@ artemis:
     username: artemis
     password: secret
   resources: {}
-  containerSecurityContext: {}
-  #  allowPrivilegeEscalation: false
-  #  readOnlyRootFilesystem: false
-  #  runAsNonRoot: true
-  #  capabilities:
-  #    drop: [ "ALL" ]
+  containerSecurityContext:
+    allowPrivilegeEscalation: false
+    readOnlyRootFilesystem: false
+    runAsNonRoot: true
+    runAsUser: 1000
+    capabilities:
+      drop: [ "ALL" ]

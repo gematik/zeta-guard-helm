@@ -72,6 +72,9 @@ proxy_set_header Host {{ .hostport | quote }};
 ## required for upstream keepalive (and for WebSocket upgrades)
 proxy_http_version 1.1;
 {{- if $loc.websocket }}
+## Only WebSocket may be upgraded. For any other protocol (h2c, …) an upstream that
+## accepted would turn the connection into a tunnel past the PEP.
+if ($http_upgrade !~* "^(websocket)?$") { return 400; }
 ## hop-by-hop upgrade plumbing; $connection_upgrade maps '' -> '' (see
 ## http_common.conf), so plain requests stay keepalive-compatible
 proxy_set_header Upgrade $http_upgrade;

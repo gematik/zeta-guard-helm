@@ -123,11 +123,41 @@ RENDER = "\n".join([
         "initContainers": [{"name": "init", "image": f"{GAR}/keychain-generator:2.0.4"}]}}),
     doc("CronJob", "opa-rollout", jobTemplate={"spec": {"template": {"spec": {
         "containers": [{"name": "pp", "image": f"{GAR}/provisioning-processor:1.3.2"}]}}}}),
-    doc("Cluster", "keycloak-db", imageName=f"{GAR}/postgres:17.11-standard-trixie"),
+    doc("Cluster", "keycloak-db", imageName=f"{GAR}/postgres:17.12-standard-trixie"),
     doc("Service", "authserver", ports=[{"port": 8080}]),
     doc("ConfigMap", "cfg", containers="not-a-list"),
     "",
 ])
+
+
+def hook_doc(name, hook, image):
+    """A hook Job as a JSON line."""
+    return json.dumps({"kind": "Job", "metadata": {"name": name, "annotations": {"helm.sh/hook": hook}},
+                       "spec": {"template": {"spec": {"containers": [{"name": "c", "image": image}]}}}})
+
+
+class IsTestHook(unittest.TestCase):
+    """Only manifests that `helm test` alone creates count; install/upgrade hooks are runtime."""
+
+    def test_test_hook(self):
+        self.assertTrue(g.is_test_hook(json.loads(hook_doc("ping", "test", "alpine:3.17"))))
+
+    def test_legacy_test_hook_names(self):
+        for hook in ("test-success", "test-failure", "test-success,test-failure"):
+            self.assertTrue(g.is_test_hook(json.loads(hook_doc("ping", hook, "busybox"))), hook)
+
+    def test_legacy_name_combined_with_another_hook_is_runtime(self):
+        self.assertFalse(g.is_test_hook(json.loads(hook_doc("both", "test-success,post-install", "x:1"))))
+
+    def test_install_hook_is_runtime(self):
+        self.assertFalse(g.is_test_hook(json.loads(hook_doc("adopt", "post-install,post-upgrade", "x:1"))))
+
+    def test_test_combined_with_another_hook_is_runtime(self):
+        self.assertFalse(g.is_test_hook(json.loads(hook_doc("both", "test,post-install", "x:1"))))
+
+    def test_without_hook_annotation(self):
+        self.assertFalse(g.is_test_hook(json.loads(doc("Deployment", "authserver"))))
+        self.assertFalse(g.is_test_hook({"kind": "Job", "metadata": {"name": "j", "annotations": None}}))
 
 
 class CollectImages(unittest.TestCase):
@@ -139,7 +169,7 @@ class CollectImages(unittest.TestCase):
     def test_all_images_found(self):
         self.assertEqual(set(self.images), {
             f"{GAR}/keycloak-zeta:1.3.2", f"{GAR}/provisioning-processor:1.3.2",
-            f"{GAR}/keychain-generator:2.0.4", f"{GAR}/postgres:17.11-standard-trixie"})
+            f"{GAR}/keychain-generator:2.0.4", f"{GAR}/postgres:17.12-standard-trixie"})
 
     def test_init_container_is_an_image_too(self):
         self.assertEqual(self.images[f"{GAR}/keychain-generator:2.0.4"], {"Deployment/authserver"})
@@ -148,7 +178,7 @@ class CollectImages(unittest.TestCase):
         self.assertEqual(self.images[f"{GAR}/provisioning-processor:1.3.2"], {"Deployment/authserver", "CronJob/opa-rollout"})
 
     def test_cnpg_cluster_image(self):
-        self.assertEqual(self.images[f"{GAR}/postgres:17.11-standard-trixie"], {"Cluster/keycloak-db"})
+        self.assertEqual(self.images[f"{GAR}/postgres:17.12-standard-trixie"], {"Cluster/keycloak-db"})
 
     def test_documents_without_images_are_ignored(self):
         # a non-list "containers" value must be skipped, not crash the walk
@@ -157,6 +187,14 @@ class CollectImages(unittest.TestCase):
     def test_null_and_blank_lines(self):
         # yq emits "null" for templates that render nothing
         self.assertEqual(g.collect_images("\nnull\n\n"), {})
+
+    def test_runtime_only_skips_helm_test_hooks(self):
+        render = "\n".join([RENDER, hook_doc("ping", "test", "alpine:3.17"),
+                            hook_doc("adopt", "post-install,post-upgrade", "google/cloud-sdk:549.0.0")])
+        self.assertEqual(g.collect_images(render)["alpine:3.17"], {"Job/ping"})
+        runtime = g.collect_images(render, runtime_only=True)
+        self.assertNotIn("alpine:3.17", runtime)
+        self.assertIn("google/cloud-sdk:549.0.0", runtime)
 
 
 class MergeRenders(unittest.TestCase):
@@ -170,6 +208,17 @@ class MergeRenders(unittest.TestCase):
         self.assertEqual(merged["b:2"], (True, {"Deployment/b"}))
         # only in the default render (replaced when an option is enabled) must survive
         self.assertEqual(merged["pg-default:1"], (False, {"Cluster/db"}))
+
+
+class HelmTestOnly(unittest.TestCase):
+    """An image is test-only when no render uses it outside a `helm test` hook."""
+
+    def test_only_images_absent_from_every_runtime_set(self):
+        images = {"a:1": (False, set()), "b:2": (True, set()), "alpine:3.17": (True, set())}
+        self.assertEqual(g.helm_test_only(images, {"a:1"}, {"a:1", "b:2"}), {"alpine:3.17"})
+
+    def test_image_also_used_by_a_workload_is_not_test_only(self):
+        self.assertEqual(g.helm_test_only({"busybox:1": (True, set())}, set(), {"busybox:1"}), set())
 
 
 class ImageComponent(unittest.TestCase):
@@ -194,6 +243,17 @@ class ImageComponent(unittest.TestCase):
         self.assertEqual(c["purl"], "pkg:oci/alpine?repository_url=alpine&tag=3.17")
         self.assertIn({"name": "zeta:optional", "value": "true"}, c["properties"])
         self.assertIn({"name": "zeta:kind", "value": "oci-image"}, c["properties"])
+
+    def test_helm_test_only_is_excluded_from_runtime_scope(self):
+        c = g.image_component("alpine:3.17", True, "", {"Job/keycloak-db-ping-test"}, helm_test=True)
+        self.assertEqual(c["scope"], "excluded")
+        self.assertIn({"name": "zeta:helm-hook", "value": "test"}, c["properties"])
+        self.assertEqual(c["properties"][0], {"name": "zeta:image", "value": "alpine:3.17"})
+
+    def test_runtime_image_has_no_scope(self):
+        c = g.image_component("alpine:3.17", True, "", {"Job/x"})
+        self.assertNotIn("scope", c)
+        self.assertNotIn("zeta:helm-hook", [p["name"] for p in c["properties"]])
 
     def test_digest_pinned_uses_digest_as_version(self):
         c = g.image_component(f"python@{DIGEST}", False, DIGEST)

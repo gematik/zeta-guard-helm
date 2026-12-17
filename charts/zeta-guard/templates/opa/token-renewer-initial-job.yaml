@@ -1,0 +1,124 @@
+{{- $wif := .Values.opa.workloadIdentityFederation -}}
+{{- $opaRenewer := and .Values.opa.bundle.enabled (and $wif $wif.enabled) (and $wif.tokenRenewer $wif.tokenRenewer.enabled) -}}
+{{- if or $opaRenewer .Values.gematikConnectionEnabled }}
+{{- /* Not a helm hook: with --wait a post hook only runs once the telemetry
+     * gateway is ready, and the gateway waits for the token written here. */}}
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: token-renewer-initial-{{ .Release.Revision }}
+  labels:
+    {{- include "opa.labels" . | nindent 4 }}
+  annotations:
+    # Argo CD renders revision 1 on every sync, so it runs the Job as a sync hook.
+    argocd.argoproj.io/hook: Sync
+    argocd.argoproj.io/hook-delete-policy: BeforeHookCreation
+spec:
+  # Counts from Job creation, so it has to cover the image pull on a fresh node.
+  activeDeadlineSeconds: 900
+  backoffLimit: 5
+  template:
+    metadata:
+      labels:
+        {{- include "opa.labels" . | nindent 8 }}
+        {{- with .Values.opa.podLabels }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+    spec:
+      {{- with $wif.worker.imagePullSecrets | default .Values.global.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- include "zeta-guard.podSecurityContext" (dict "root" $ "sc" dict) | nindent 6 }}
+      serviceAccountName: opa-token-renewer
+      restartPolicy: OnFailure
+      containers:
+        - name: token-renewer
+          image: "{{ $wif.worker.image }}"
+          imagePullPolicy: "{{ $wif.worker.imagePullPolicy }}"
+          {{- with $wif.worker.resources }}
+          resources:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          {{- include "zeta-guard.containerSecurityContext" (dict "root" $ "sc" .Values.opa.cronjobSecurityContext) | nindent 10 }}
+          {{- $proxyEnv := include "zeta-guard.proxyEnvVars" .Values.global | trim }}
+          {{- if or .Values.gematikConnectionEnabled $proxyEnv }}
+          env:
+            {{- if .Values.gematikConnectionEnabled }}
+            - name: TI_SIM_AUDIENCE
+              value: "{{ .Values.gematik.tiSim.idTokenAudience }}"
+            - name: TI_SIM_SERVICE_ACCOUNT
+              value: "{{ .Values.gematik.tiSim.serviceAccountEmailAddress }}"
+            - name: TI_SIEM_AUDIENCE
+              value: "{{ .Values.gematik.tiSiem.idTokenAudience }}"
+            - name: TI_SIEM_SERVICE_ACCOUNT
+              value: "{{ .Values.gematik.tiSiem.serviceAccountEmailAddress }}"
+            {{- end }}
+            {{- with $proxyEnv }}
+            {{- . | nindent 12 }}
+            {{- end }}
+          {{- end }}
+          command: [ "/bin/bash", "-c" ]
+          args:
+            - |
+              set -uo pipefail
+              curl() { command curl --connect-timeout 10 --max-time 30 "$@"; }
+
+              # Erste Erneuerung direkt nach dem Deploy. Ein Fehlschlag ist kein Fehler des Jobs:
+              # zuständig bleibt der CronJob.
+              first_renewal() { # $1 = Secret, $2 = Funktion
+                echo "Secret '$1': erste Erneuerung..."
+                "$2"
+                local rc=$?
+                [ "$rc" -eq 0 ] || echo "WARNUNG: Secret '$1' nicht erneuert (rc=$rc), der CronJob versucht es weiter." >&2
+              }
+              {{- if .Values.gematikConnectionEnabled }}
+
+              # Das Telemetrie-Gateway startet nur mit einer nicht-leeren Token-Datei. Der Platzhalter
+              # kann entfallen, sobald das Gateway-Image auf Collector >= 0.160 basiert
+              # (bearertokenauth `retry_on_failure`).
+              seed_placeholder() { # $1 = Secret
+                local current
+                current=$(kubectl get secret "$1" -o jsonpath='{.data.token}') || return 1
+                [ -z "$current" ] || return 0
+                kubectl patch secret "$1" --type=merge \
+                  -p "{\"data\":{\"token\":\"$(printf '%s' "placeholder-replaced-by-$1-renewer" | base64 | tr -d '\n')\"}}" || return 1
+                echo "Secret '$1': Platzhalter gesetzt."
+              }
+              seed_placeholder ti-sim-token || exit 1
+              seed_placeholder ti-siem-token || exit 1
+
+              renew_ti() (
+              {{- regexReplaceAll "(?m)^ +$" (include "gematik.tokenRenewerScript" . | nindent 14) "" }}
+              )
+              renew_ti_secret() { # $1 = Secret, $2 = Audience, $3 = Service-Account
+                if [ -z "$3" ]; then
+                  echo "Secret '$1': kein Service-Account konfiguriert, Erneuerung übersprungen."
+                  return 0
+                fi
+                SECRET_NAME=$1 AUDIENCE=$2 SERVICE_ACCOUNT=$3
+                first_renewal "$1" renew_ti
+              }
+              renew_ti_secret ti-sim-token "$TI_SIM_AUDIENCE" "$TI_SIM_SERVICE_ACCOUNT"
+              renew_ti_secret ti-siem-token "$TI_SIEM_AUDIENCE" "$TI_SIEM_SERVICE_ACCOUNT"
+              {{- end }}
+              {{- if $opaRenewer }}
+
+              renew_opa() (
+              {{- regexReplaceAll "(?m)^ +$" (include "opa.tokenRenewerScript" . | nindent 14) "" }}
+              )
+              first_renewal opa-gcp-token renew_opa
+              {{- end }}
+              exit 0
+          volumeMounts:
+            - name: gcp-sa-token
+              mountPath: /var/run/secrets/sts.googleapis.com/serviceaccount
+      volumes:
+        - name: gcp-sa-token
+          projected:
+            sources:
+              - serviceAccountToken:
+                  audience: "{{ include "gematik.token-audience" . }}"
+                  expirationSeconds: 3600
+                  path: token
+{{- end }}

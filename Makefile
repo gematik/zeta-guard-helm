@@ -162,7 +162,7 @@ endif
 endif
 
 .PHONY: \
-  help deps deps-update strip-remote-schemas lint template-demo yamllint \
+  help deps deps-update strip-remote-schemas lint test-email-binding-audience template-demo yamllint \
   install-cert-manager install-metrics-server install-cnpg-operator uninstall-cnpg-operator reset-cnpg-operator \
   template template--debug render dry-run \
   deploy deploy-debug authserver-extra-env history rollback \
@@ -339,6 +339,10 @@ lint: ## Helm lint subcharts and umbrella
 		--set authserver.genesisHash=dummy \
 		--set authserver.smcbHashingPepper=dummy
 	helm lint . --with-subcharts
+	$(MAKE) test-email-binding-audience
+
+test-email-binding-audience: ## Offline test: the e-mail-binding token audience in the PEP config (chart) and its default vs Terraform
+	ci/test-email-binding-audience.sh
 
 template-demo: ## Render zeta-guard chart with demo values and validate YAML structure
 	helm template zeta-guard charts/zeta-guard \
@@ -346,6 +350,7 @@ template-demo: ## Render zeta-guard chart with demo values and validate YAML str
 	  --set authserver.admin.password=dummy \
 	  --set authserver.genesisHash=dummy \
 	  --set authserver.smcbHashingPepper=dummy \
+	  --set authserver.pepSharedSecret=dummy-pep-shared-secret-placeholder \
 	  | yamllint -c .yamllint.yaml -
 
 ### SBOM ###
@@ -387,13 +392,15 @@ template: deps ## Render manifests to stdout
 	helm template $(RELEASE) . -f $(VALUES) $(HELM_EXTRA_VALUES_PARAMS) $(HELM_ARGS) --namespace $(NAMESPACE) \
 		--set-string "zeta-guard.authserver.admin.password=__template__" \
 		--set-string "zeta-guard.authserver.genesisHash=__template__" \
-		--set-string "zeta-guard.authserver.smcbHashingPepper=__template__"
+		--set-string "zeta-guard.authserver.smcbHashingPepper=__template__" \
+		--set-string "zeta-guard.authserver.pepSharedSecret=__template__-pep-shared-secret-placeholder"
 
 template--debug: deps ## Render manifests to stdout with Helm debug output
 	helm template $(RELEASE) . -f $(VALUES) $(HELM_EXTRA_VALUES_PARAMS) $(HELM_ARGS) --namespace $(NAMESPACE) \
 		--set-string "zeta-guard.authserver.admin.password=__template__" \
 		--set-string "zeta-guard.authserver.genesisHash=__template__" \
 		--set-string "zeta-guard.authserver.smcbHashingPepper=__template__" \
+		--set-string "zeta-guard.authserver.pepSharedSecret=__template__-pep-shared-secret-placeholder" \
 		--debug
 
 render: rendered.yaml ## Generate rendered.yaml from the chart
@@ -402,7 +409,8 @@ rendered.yaml: FORCE
 	helm template $(RELEASE) . -f $(VALUES) $(HELM_EXTRA_VALUES_PARAMS) $(HELM_ARGS) --namespace $(NAMESPACE) \
 		--set-string "zeta-guard.authserver.admin.password=__rendered__" \
 		--set-string "zeta-guard.authserver.genesisHash=__rendered__" \
-		--set-string "zeta-guard.authserver.smcbHashingPepper=__rendered__" > $@
+		--set-string "zeta-guard.authserver.smcbHashingPepper=__rendered__" \
+		--set-string "zeta-guard.authserver.pepSharedSecret=__rendered__-pep-shared-secret-placeholder" > $@
 
 yamllint: rendered.yaml ## Lint rendered.yaml with yamllint
 	yamllint -c .yamllint.yaml rendered.yaml
@@ -527,7 +535,8 @@ template-guard: guard-check ## Render the guard release from the published chart
 	helm template $(GUARD_RELEASE) $(GUARD_CHART) --version $(GUARD_CHART_VERSION) -f $(GUARD_VALUES) $(HELM_EXTRA_GUARD_PARAMS) $(HELM_ARGS_GUARD) --namespace $(NAMESPACE) \
 		--set-string "authserver.admin.password=__template__" \
 		--set-string "authserver.genesisHash=__template__" \
-		--set-string "authserver.smcbHashingPepper=__template__"
+		--set-string "authserver.smcbHashingPepper=__template__" \
+		--set-string "authserver.pepSharedSecret=__template__-pep-shared-secret-placeholder"
 
 dry-run-guard: guard-check adopt-certificates ## Server-side dry-run of the guard release (two-release stages)
 	helm upgrade --install $(GUARD_RELEASE) $(GUARD_CHART) --version $(GUARD_CHART_VERSION) -f $(GUARD_VALUES) $(HELM_EXTRA_GUARD_PARAMS) $(HELM_ARGS_GUARD) -n $(NAMESPACE) \
