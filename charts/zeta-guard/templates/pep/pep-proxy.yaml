@@ -146,6 +146,12 @@ spec:
               mountPath: /etc/nginx/issuer_cert.pem
               subPath: issuer_cert.pem
               readOnly: true
+            {{- if .Values.pepproxy.aslOcspSignerCert }}
+            - name: asl-ocsp-signer-cert
+              mountPath: /etc/nginx/ocsp_signer_cert.pem
+              subPath: ocsp_signer_cert.pem
+              readOnly: true
+            {{- end }}
             {{- end }}
             - name: nginx-cache
               mountPath: /var/cache/nginx
@@ -231,6 +237,14 @@ spec:
             items:
               - key: issuer-cert
                 path: "issuer_cert.pem"
+        {{- if .Values.pepproxy.aslOcspSignerCert }}
+        - name: asl-ocsp-signer-cert
+          secret:
+            secretName: asl-identity
+            items:
+              - key: ocsp-signer-cert
+                path: "ocsp_signer_cert.pem"
+        {{- end }}
         {{- end }}
         - name: nginx-cache
           emptyDir: {}

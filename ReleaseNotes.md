@@ -2,6 +2,37 @@
 
 # Release Notes ZETA Guard Helm Charts
 
+## Release 1.2.9
+
+### added:
+
+- `pepproxy.aslOcspSignerCert` (default `false`): trusts the certificates under the key `ocsp-signer-cert` of the
+  `asl-identity` secret as signers of the OCSP response for the ASL signer certificate. Needed with a PEP image that
+  verifies the response before stapling it, if the responder signs neither with the issuer certificate nor with a
+  certificate that issuer issued for OCSP signing; without it such a PEP staples no response.
+
+### changed:
+
+- bumps pep and nginx-ingress controller image to `1.2.5`: nginx 1.31.11 and NGINX Ingress Controller 5.8.2, OCSP
+  responses for the ASL signer certificate are verified before stapling, only `websocket` upgrades are offered to
+  upstreams, and log lines escape control characters.
+- bumps nginx-ingress-controller chart to 2.9.2
+
+### fixed:
+
+- The WebSocket locations in the `pepproxy.nginxConf.locations` example (`values.yaml`) answer a request whose `Upgrade`
+  header names another protocol than `websocket` with HTTP 400. Before, every `Upgrade` was forwarded: with an upstream
+  that accepts another protocol (for example `h2c` on Jetty or Undertow), a client with a valid token got a tunnel to
+  the upstream on which the PEP checks nothing. The chart does not generate these locations: operators must add the
+  line to their own WebSocket locations:
+  `if ($http_upgrade !~* "^(websocket)?$") { return 400; }`
+- The ingress clears client-supplied `Sec-WebSocket-Key1` and `Sec-WebSocket-Key2` headers. Before, one anonymous
+  request carrying both left a pooled connection to the authserver waiting for an 8-byte body, so the next client's
+  request on it failed with 400. Operators with their own ingress must clear both headers there as well.
+- Terraform disables all required actions of the `zeta-guard` realm, ZETA Guard uses none of them. Before, a client
+  could start e.g. `UPDATE_PASSWORD` via `kc_action`, give a brokered identity a local password and log in to the
+  account console with it.
+
 ## Release 1.2.8
 
 ## changed:
