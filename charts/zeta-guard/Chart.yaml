@@ -2,11 +2,11 @@ apiVersion: v2
 name: zeta-guard
 description: ZETA Guard
 type: application
-version: 1.2.8
+version: 1.2.9
 dependencies:
   - name: nginx-ingress
     # F5 NGINX Ingress Controller (NIC)
-    version: 2.9.0
+    version: 2.9.2
     repository: oci://ghcr.io/nginx/charts
     condition: nginxIngressEnabled
   - name: opentelemetry-collector

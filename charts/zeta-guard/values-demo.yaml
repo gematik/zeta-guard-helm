@@ -265,6 +265,9 @@ pepproxy:
   # aslOcsp: "http://example.org/ocsp"
   # Change maximum validity of cached OCSP responses (default 24h per A_24624-01):
   # alsOcspTtl: 5m
+  # Trust the certificates under the key "ocsp-signer-cert" of the asl-identity secret as signers
+  # of the OCSP response, for a responder that does not sign with the issuer certificate:
+  # aslOcspSignerCert: true
 
   # --- nginx configuration ---
   nginxConf:

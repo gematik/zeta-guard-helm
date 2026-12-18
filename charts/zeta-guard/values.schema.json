@@ -903,6 +903,10 @@
             "24h"
           ]
         },
+        "aslOcspSignerCert": {
+          "type": "boolean",
+          "description": "Mount the key ocsp-signer-cert of the asl-identity secret (PEM, one or more certificates) and trust these certificates as signers of the OCSP response for the ASL signer certificate (pep_asl_ocsp_signer_cert). Needed when the responder signs neither with the issuer certificate nor with a certificate that issuer issued for OCSP signing."
+        },
         "image": {
           "$ref": "#/$defs/ZetaImage",
           "description": "Container image overrides for the PEP proxy."

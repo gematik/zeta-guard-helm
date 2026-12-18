@@ -195,7 +195,7 @@ pepproxy:
   replicaCount: 1
   image:
     repository: ngx_pep
-    tag: 1.2.4
+    tag: 1.2.5
   imagePullPolicy: Always
   imagePullSecrets: [ ]
   # pepproxy.podLabels is a map of labels to add to the pepproxy pod.
@@ -219,6 +219,12 @@ pepproxy:
   #
   # change maximum validity of cached OCSP responses (default 24h per A_24624-01)
   # alsOcspTtl: 5m
+  #
+  # The PEP staples an OCSP response only if it is signed by the issuer certificate from the
+  # asl-identity secret or by a certificate that issuer issued for OCSP signing. If the responder
+  # signs with another certificate, put it (PEM, one or more certificates) under the key
+  # "ocsp-signer-cert" into the asl-identity secret and set this to true.
+  aslOcspSignerCert: false
   #
   nginxConf:
     configMapName: pep-nginx-conf
@@ -374,7 +380,7 @@ nginx-ingress:
       name: nginx
     image:
       repository: "europe-west3-docker.pkg.dev/gematik-pt-zeta-prod/zeta-dcr/nginx-ingress"
-      tag: 1.2.4
+      tag: 1.2.5
     service:
       # Default for standalone/cloud installs.
       type: LoadBalancer
@@ -392,6 +398,11 @@ nginx-ingress:
           # see https://github.com/openresty/headers-more-nginx-module
           load_module modules/ngx_http_headers_more_filter_module.so;
         http-snippets: |
+          # Legacy Hixie-76 WebSocket handshake keys. Netty (under Keycloak) expects an implicit 8-byte body for
+          # a GET carrying both, so on a pooled upstream connection the next client's request loses its first
+          # 8 bytes and fails. RFC 6455 uses "Sec-WebSocket-Key" without a digit, which stays.
+          more_clear_input_headers "Sec-WebSocket-Key1" "Sec-WebSocket-Key2";
+
           map $cookie_zeta_route $zeta_route {
               ""      $request_id;
               default $cookie_zeta_route;

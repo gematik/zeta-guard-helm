@@ -80,6 +80,10 @@ http {
     {{- with $.Values.pepproxy.aslOcspTtl }}
     pep_asl_ocsp_ttl {{ . | quote }};
     {{- end }}
+    {{- if $.Values.pepproxy.aslOcspSignerCert }}
+    ## additional certificates trusted to sign the OCSP response
+    pep_asl_ocsp_signer_cert /etc/nginx/ocsp_signer_cert.pem;
+    {{- end }}
     {{- end }}
     {{- if $.Values.pepproxyTracingEnabled }}
     otel_resource_attr "service.version" "{{ $.Values.pepproxy.image.tag }}";

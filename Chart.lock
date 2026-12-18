@@ -16,7 +16,7 @@ dependencies:
   version: 0.0.1
 - name: zeta-guard
   repository: file://charts/zeta-guard
-  version: 1.2.8
+  version: 1.2.9
 - name: testdriver
   repository: file://charts/test-driver
   version: 0.0.1
@@ -38,5 +38,5 @@ dependencies:
 - name: infinispan-external
   repository: file://charts/infinispan-external
   version: 0.0.1
-digest: sha256:35d9733764ab1447b656340aad53c10f8cf836ac12c2dfdd5f36e869fe43c133
-generated: "2026-12-03T11:29:05.379648858+01:00"
+digest: sha256:b22276bacdbcf36a7d48020eb1f04a5c608e55991c6a0e1bfca8a90d47e10db8
+generated: "2026-12-17T14:37:43.506951+01:00"
